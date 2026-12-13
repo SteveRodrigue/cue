@@ -109,15 +109,17 @@ object Sync {
                 popularity = minOf(prev.popularity, t.popularity),
             )
         }
-        /** Returns true when the list was cut off by [maxPages] (there is more to fetch). */
-        fun fetchAll(filter: JSONObject, maxPages: Int, popOf: (Title) -> Int, onPage: () -> Unit): Boolean {
+        /** Returns the number of titles the list returned. */
+        fun fetchAll(filter: JSONObject, maxPages: Int, popOf: (Title) -> Int, onPage: () -> Unit): Int {
             var after: String? = null
             var page = 0
+            var n = 0
             do {
                 val vars = JSONObject().put("f", filter)
                 if (after != null) vars.put("after", after)
                 val data = jw(listQ, vars).getJSONObject("popularTitles")
                 val edges = data.getJSONArray("edges")
+                n += edges.length()
                 for (i in 0 until edges.length()) {
                     val t = parseNode(edges.getJSONObject(i).getJSONObject("node"), 0, allowed, appleViaApi) ?: continue
                     merge(t.copy(popularity = popOf(t)))
@@ -126,7 +128,7 @@ object Sync {
                 after = if (pi2.getBoolean("hasNextPage")) pi2.getString("endCursor") else null
                 page++; onPage()
             } while (after != null && page < maxPages)
-            return after != null
+            return n
         }
         val span = 82 / maxOf(1, jwProviders.size)
         jwProviders.forEachIndexed { pi, pl ->
@@ -135,8 +137,9 @@ object Sync {
             var pages = 0
             val tick = { pages++; progress(pi * span + minOf(span - 1, pages / 4), "${pl.label} · ${byId.size} titles") }
             fun base() = JSONObject().put("packages", JSONArray(codes)).put("monetizationTypes", JSONArray(listOf("FLATRATE")))
-            val truncated = fetchAll(base(), 20, { pop++ }, tick)
-            if (truncated) for (type in listOf("MOVIE", "SHOW")) for ((a, b) in years) {
+            // JustWatch stops a list at ~2000 entries without always reporting a next page, so a full list means "cut off".
+            val first = runCatching { fetchAll(base(), 20, { pop++ }, tick) }.onFailure { Log.w(TAG, "list ${pl.code}", it) }.getOrDefault(0)
+            if (first >= 1900) for (type in listOf("MOVIE", "SHOW")) for ((a, b) in years) {
                 val f = base().put("objectTypes", JSONArray(listOf(type))).put("releaseYear", JSONObject().put("min", a).put("max", b))
                 runCatching {
                     fetchAll(f, 20, { t -> 10_000 + (1_000_000 - minOf(t.imdbVotes ?: 0, 999_999)) / 100 }, tick)
@@ -153,7 +156,7 @@ object Sync {
         }
 
         progress(98, "Countries of origin and languages")
-        runCatching { fixOrigins(byId) }.onFailure { Log.w(TAG, "origin", it) }
+        runCatching { fixOrigins(ctx, byId) { p -> progress(98, "Countries of origin and languages · $p%") } }.onFailure { Log.w(TAG, "origin", it) }
 
         progress(99, "Building recommendations")
         runCatching { buildSimilar(ctx, country, lang, enabled) }.onFailure { Log.w(TAG, "similar", it) }
@@ -239,27 +242,53 @@ object Sync {
      * Resolves the original language of titles from Wikidata (P364, matched by IMDb id), since JustWatch has no such field.
      * For co-productions the language is also matched to one of the producing countries to pick the main country.
      */
-    private fun fixOrigins(byId: LinkedHashMap<String, Title>) {
-        val withImdb = byId.values.filter { it.imdbId != null }
-        withImdb.chunked(250).forEach { chunk ->
-            val values = chunk.joinToString(" ") { "\"${it.imdbId}\"" }
-            val q = "SELECT ?imdb (GROUP_CONCAT(DISTINCT ?l) AS ?langs) WHERE { VALUES ?imdb { $values } " +
-                "?f wdt:P345 ?imdb; wdt:P364 ?lang. ?lang wdt:P218 ?l } GROUP BY ?imdb"
-            val text = runCatching { http("https://query.wikidata.org/sparql?format=json&query=" + URLEncoder.encode(q, "UTF-8"), null) }.getOrNull() ?: return@forEach
-            val langs = HashMap<String, List<String>>()
-            val b = JSONObject(text).getJSONObject("results").getJSONArray("bindings")
-            for (i in 0 until b.length()) {
-                val o = b.getJSONObject(i)
-                langs[o.getJSONObject("imdb").getString("value")] = o.getJSONObject("langs").getString("value").split(" ").map(::normalizeLanguage)
+    private fun fixOrigins(ctx: Context, byId: LinkedHashMap<String, Title>, progress: (Int) -> Unit) {
+        // Languages are cached by IMDb id, so later syncs only look up titles that are new to the catalog.
+        val cacheFile = File(ctx.filesDir, "languages.json")
+        val cache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+        runCatching {
+            val o = JSONObject(cacheFile.readText())
+            o.keys().forEach { k -> cache[k] = o.getString(k).split(" ").filter { it.isNotEmpty() } }
+        }
+        val missing = byId.values.mapNotNull { it.imdbId }.distinct().filter { !cache.containsKey(it) }
+        val chunks = missing.chunked(200)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val deadline = System.currentTimeMillis() + 4 * 60_000L // never let this step block a sync for long
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        chunks.forEach { chunk ->
+            pool.execute {
+                if (System.currentTimeMillis() > deadline) return@execute
+                val values = chunk.joinToString(" ") { "\"$it\"" }
+                val q = "SELECT ?imdb (GROUP_CONCAT(DISTINCT ?l) AS ?langs) WHERE { VALUES ?imdb { $values } " +
+                    "?f wdt:P345 ?imdb; wdt:P364 ?lang. ?lang wdt:P218 ?l } GROUP BY ?imdb"
+                val text = runCatching { http("https://query.wikidata.org/sparql?format=json&query=" + URLEncoder.encode(q, "UTF-8"), null) }
+                    .onFailure { Log.w(TAG, "wikidata", it) }.getOrNull()
+                if (text != null) {
+                    val b = runCatching { JSONObject(text).getJSONObject("results").getJSONArray("bindings") }.getOrNull()
+                    val found = HashSet<String>()
+                    if (b != null) for (k in 0 until b.length()) {
+                        val o = b.getJSONObject(k)
+                        val id = o.getJSONObject("imdb").getString("value")
+                        cache[id] = o.getJSONObject("langs").getString("value").split(" ").map(::normalizeLanguage); found += id
+                    }
+                    // Titles Wikidata does not know are remembered as unknown, so they are not queried again
+                    if (b != null) chunk.forEach { if (it !in found) cache[it] = emptyList() }
+                }
+                progress(done.incrementAndGet() * 100 / chunks.size)
             }
-            chunk.forEach { t ->
-                val ls = langs[t.imdbId] ?: return@forEach
-                // Non-English languages first: "it en" -> Italian / Italy
-                val ordered = ls.sortedBy { if (it == "en") 1 else 0 }
-                val pick = if (t.countries.size > 1) ordered.firstNotNullOfOrNull { l -> LANG_COUNTRIES[l]?.firstOrNull { it in t.countries } } else null
-                byId[t.id] = t.copy(lang = ordered.firstOrNull(), origin = pick ?: t.origin)
-            }
-            Thread.sleep(300)
+        }
+        pool.shutdown()
+        pool.awaitTermination(5, java.util.concurrent.TimeUnit.MINUTES)
+        runCatching {
+            val o = JSONObject(); cache.forEach { (k, v) -> o.put(k, v.joinToString(" ")) }
+            cacheFile.writeText(o.toString())
+        }
+        byId.values.toList().forEach { t ->
+            val ls = t.imdbId?.let { cache[it] }?.takeIf { it.isNotEmpty() } ?: return@forEach
+            // Non-English languages first: "it en" -> Italian / Italy
+            val ordered = ls.sortedBy { if (it == "en") 1 else 0 }
+            val pick = if (t.countries.size > 1) ordered.firstNotNullOfOrNull { l -> LANG_COUNTRIES[l]?.firstOrNull { it in t.countries } } else null
+            byId[t.id] = t.copy(lang = ordered.firstOrNull(), origin = pick ?: t.origin)
         }
     }
 
