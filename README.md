@@ -4,22 +4,29 @@
 ![Platform: Android TV](https://img.shields.io/badge/platform-Android%20TV-3ddc84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)
 
-Cue is an Android TV app that answers "what should we watch tonight?". It builds one browsable catalog of what is available on the streaming services of a single country (**Netflix, Prime Video, HBO Max, Apple TV+, Disney+** and local services, plus optional curated YouTube series), shows **IMDb and Rotten Tomatoes critic scores** on every title, recommends titles based on your taste, and opens the title straight in the streaming app through a deep link.
+**Every streaming service you pay for, in one place, ranked by your taste, at the distance you choose.**
 
-Built with Kotlin and Jetpack Compose for TV. Nothing is bundled: all catalog data is fetched at runtime.
-
-![For You: personal rows with IMDb and Rotten Tomatoes scores](docs/screenshots/home.jpg)
-
-## One taste, three distances
-
-Cue learns what you like from the titles you mark as **Loved it**, **Liked it** or **Not for me** (and, optionally, from an imported viewing history). The **Taste** switch in the side menu then decides how far from that taste your recommendations go. Every row on For You, Series and Films follows it.
+Most apps recommend more of the same. Cue lets you decide how far from your taste tonight's pick should be:
 
 | Closest | Adjacent | Wildcard |
 |---|---|---|
 | ![Closest](docs/screenshots/mode-closest.jpg) | ![Adjacent](docs/screenshots/mode-adjacent.jpg) | ![Wildcard](docs/screenshots/mode-wildcard.jpg) |
-| **What fits your history best.** The genres, countries and kinds of story you keep coming back to, ranked by critics. | **Loved by people who love what you love.** Built from the IMDb and JustWatch "more like this" lists of your favourites. | **Not your usual, but outstanding.** Highly rated titles outside your comfort zone, for the nights you want to be surprised. |
+| **What fits you best.** The genres, countries and kinds of story you keep coming back to. | **Loved by people who love what you love.** Built from the IMDb and JustWatch "more like this" lists of your favourites. | **Not your usual, but outstanding.** Highly rated titles outside your comfort zone, for the nights you want to be surprised. |
 
-<sub>The same profile in all three modes. Titles you have watched or marked "Not for me" never come back.</sub>
+<sub>One taste profile, three distances. Switch with **Taste** in the side menu; every row on For You, Series and Films follows it. Titles you have watched or marked "Not for me" never come back.</sub>
+
+## How Cue learns your taste
+
+- **Mark as you go.** *Loved it*, *Liked it* and *Not for me* on any title (hold OK on a poster, or on its detail page). Each mark reshapes the profile right away.
+- **Or bring your history.** Optionally import a viewing history (see [Configuration](#configuration)) so Cue starts with a profile on day one.
+- **Across every service.** The profile ranks Netflix, Prime Video, HBO Max, Apple TV+, Disney+ and local services together, so the best match wins wherever it streams.
+- **Private.** The profile lives only on the TV. No account, no server.
+
+## The rest of Cue
+
+Cue builds one browsable catalog of what is available on the streaming services of your country, shows **IMDb and Rotten Tomatoes critic scores** on every title, and opens a title straight in its streaming app. Built with Kotlin and Jetpack Compose for TV; all catalog data is fetched at runtime.
+
+![For You with IMDb and Rotten Tomatoes scores](docs/screenshots/home.jpg)
 
 | | |
 |---|---|
