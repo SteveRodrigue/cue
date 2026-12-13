@@ -329,9 +329,9 @@ private fun formatRuntime(m: Int) = if (m >= 60) "${m / 60}h ${m % 60}m" else "$
 
 /** Info block shown over the backdrop for the focused title. */
 @Composable
-private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false) {
+private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, width: androidx.compose.ui.unit.Dp? = null) {
     if (t == null) return
-    Column(Modifier.width(if (compact) 620.dp else 560.dp)) {
+    Column(Modifier.width(width ?: if (compact) 620.dp else 560.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { t.platforms.forEach { PlatformTag(it) } }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -388,7 +388,7 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
         Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 22.dp).clipToBounds()) {
             when (tab) {
                 Tab.FOR_YOU, Tab.SERIES, Tab.FILMS -> androidx.compose.runtime.key(tab) {
-                    ForYou(vm, c, hero, mode, tab.kind, active, { focusedTitle = it }, open)
+                    ForYou(vm, c, hero, mode, { mode = it; vm.taste.mode = it }, tab.kind, active, { focusedTitle = it }, open)
                 }
                 Tab.EXPLORE -> Explore(vm, c, hero, { focusedTitle = it }, open)
                 Tab.SEARCH -> SearchTab(vm, c, open)
@@ -450,9 +450,6 @@ private fun Rail(
             Spacer(Modifier.height(14.dp))
             RailItem(Icons.Outlined.NightsStay, "Tonight?", selected = false, open = open) { vm.tonight.value = true }
             Spacer(Modifier.weight(1f))
-            if (tab.isBrowse) RailItem(Icons.Outlined.AutoAwesome, "Taste · ${mode.label}", selected = false, open = open, dim = true) {
-                setMode(Mode.entries[(mode.ordinal + 1) % Mode.entries.size])
-            }
             RailItem(Tab.SETTINGS.icon, Tab.SETTINGS.label, selected = tab == Tab.SETTINGS, open = open, dim = true, modifier = Modifier.focusRequester(reqs.getValue(Tab.SETTINGS))) { go(Tab.SETTINGS) }
             val status = when {
                 syncing != null -> "Updating · ${syncing.first}%"
@@ -489,9 +486,26 @@ private fun RailItem(icon: ImageVector, label: String, selected: Boolean, open: 
     }
 }
 
+/** How far from your taste the personal rows go; always visible at the top of For You. */
+@Composable
+private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Row(
+            Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(Icons.Outlined.AutoAwesome, null, Modifier.padding(start = 10.dp, end = 4.dp).size(16.dp), colorFilter = ColorFilter.tint(K.Text2))
+            Mode.entries.forEach { m -> Pill(m.label, selected = m == mode, size = 14) { setMode(m) } }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(mode.hint, maxLines = 1, style = K.t(13.sp, color = K.Text2), modifier = Modifier.padding(end = 14.dp))
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, kind: Kind, active: Boolean, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mode) -> Unit, kind: Kind, active: Boolean, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
     val ver by vm.ratingsVersion.collectAsState()
     val rows by produceState<List<Row>?>(null, c, ver, mode, kind) {
         value = withContext(Dispatchers.Default) {
@@ -533,7 +547,8 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, kind: Kind, 
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(200.dp).padding(start = 24.dp, top = 4.dp)) {
-            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false)
+            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = if (kind == Kind.ALL) 500.dp else null)
+            if (kind == Kind.ALL) TasteSwitch(mode, setMode, Modifier.align(Alignment.TopEnd).padding(end = 40.dp))
         }
         val list = rows
         if (list == null) {

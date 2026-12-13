@@ -13,7 +13,7 @@ Most apps recommend more of the same. Cue lets you decide how far from your tast
 | ![Closest](docs/screenshots/mode-closest.jpg) | ![Adjacent](docs/screenshots/mode-adjacent.jpg) | ![Wildcard](docs/screenshots/mode-wildcard.jpg) |
 | **What fits you best.** The genres, countries and kinds of story you keep coming back to. | **Loved by people who love what you love.** Built from the IMDb and JustWatch "more like this" lists of your favourites. | **Not your usual, but outstanding.** Highly rated titles outside your comfort zone, for the nights you want to be surprised. |
 
-<sub>One taste profile, three distances. Switch with **Taste** in the side menu; every row on For You, Series and Films follows it. Titles you have watched or marked "Not for me" never come back.</sub>
+<sub>One taste profile, three distances. The switch sits at the top of For You, and the rows made for you follow it. Titles you have watched or marked "Not for me" never come back.</sub>
 
 ## How Cue learns your taste
 
