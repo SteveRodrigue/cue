@@ -10,6 +10,17 @@ Built with Kotlin and Jetpack Compose for TV. Nothing is bundled: all catalog da
 
 ![For You: personal rows with IMDb and Rotten Tomatoes scores](docs/screenshots/home.jpg)
 
+## One taste, three distances
+
+Cue learns what you like from the titles you mark as **Loved it**, **Liked it** or **Not for me** (and, optionally, from an imported viewing history). The **Taste** switch in the side menu then decides how far from that taste your recommendations go. Every row on For You, Series and Films follows it.
+
+| Closest | Adjacent | Wildcard |
+|---|---|---|
+| ![Closest](docs/screenshots/mode-closest.jpg) | ![Adjacent](docs/screenshots/mode-adjacent.jpg) | ![Wildcard](docs/screenshots/mode-wildcard.jpg) |
+| **What fits your history best.** The genres, countries and kinds of story you keep coming back to, ranked by critics. | **Loved by people who love what you love.** Built from the IMDb and JustWatch "more like this" lists of your favourites. | **Not your usual, but outstanding.** Highly rated titles outside your comfort zone, for the nights you want to be surprised. |
+
+<sub>The same profile in all three modes. Titles you have watched or marked "Not for me" never come back.</sub>
+
 | | |
 |---|---|
 | ![Title details with deep links into each service](docs/screenshots/detail.jpg) | ![Tonight: pick a mood, get three films](docs/screenshots/tonight.jpg) |
@@ -25,7 +36,7 @@ Built with Kotlin and Jetpack Compose for TV. Nothing is bundled: all catalog da
 
 - Unified catalog of the streaming services you pick (Netflix, Prime Video, HBO Max, Apple TV+, Disney+, Hulu and local services per country) for one country
 - IMDb and Rotten Tomatoes scores on posters and detail pages, with a Rotten Tomatoes-first default ranking
-- "For You" rows driven by an optional taste profile and your in-app ratings
+- A taste profile with three distances (Closest, Adjacent, Wildcard), built from your in-app ratings and an optional imported history
 - "More like this" on every title (IMDb and JustWatch similarity), "Best in <genre>" rows ordered by your taste, and genre collections
 - Hold OK on any poster for quick marks (watched, watching, my list, loved it, not for me)
 - "Tonight": pick a mood and a length, get three fitting movies
