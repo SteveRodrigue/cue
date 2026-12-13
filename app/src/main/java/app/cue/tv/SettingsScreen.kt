@@ -1,78 +1,46 @@
 package app.cue.tv
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.foundation.Canvas
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
-import kotlinx.coroutines.delay
 
-private data class Opt(val key: String, val label: String)
+/** The main list and its sub-pages. */
+private enum class Page { Main, Country, Services, Meta, Mode, Langs, Genres, Origins }
 
-/** A choice list shown in a dialog: single choice closes on pick, multiple choice is committed when the dialog closes. */
-private class ChoiceSpec(
-    val title: String,
-    val options: List<Opt>,
-    val multi: Boolean,
-    val selected: Set<String>,
-    /** Selection restored by the "Defaults" button (multiple choice only) */
-    val defaults: Set<String>? = null,
-    val note: String? = null,
-    val onDone: (Set<String>) -> Unit,
-)
-
-private fun summary(labels: List<String>, none: String, max: Int = 3): String = when {
-    labels.isEmpty() -> none
-    labels.size <= max -> labels.joinToString(", ")
-    else -> labels.take(max).joinToString(", ") + " +${labels.size - max}"
-}
-
-/** Settings page: every option is persisted by [Settings]; [AppVm] reacts to the change (re-filter or refresh the catalog). */
+/**
+ * Settings, laid out like Apple TV's: a context panel on the left that follows the focused row, the rows on the right.
+ * Rows that offer a choice open a sub-page in the same two-pane layout instead of a dialog.
+ *
+ * Every option is persisted by [Settings]; [AppVm] reacts to the change (re-filter, refresh the catalog, look up languages).
+ * Single choices apply when picked; multiple choices apply when the sub-page is left.
+ */
 @Composable
-fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?) {
+fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, langLookup: Int?) {
     val ver by Settings.version.collectAsState()
-    var spec by remember { mutableStateOf<ChoiceSpec?>(null) }
-    val firstRow = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(80); runCatching { firstRow.requestFocus() } }
+    var page by remember { mutableStateOf(Page.Main) }
+    /** Row of the main list to focus when coming back from a sub-page */
+    var lastMain by remember { mutableStateOf<String?>(null) }
+    /** Pending selection of a multiple-choice sub-page */
+    var draft by remember { mutableStateOf<Set<String>?>(null) }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
 
     // Read after `ver` so every change recomposes the values below
     val country = remember(ver) { Settings.country }
@@ -84,183 +52,163 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?) {
     val langs = remember(ver) { Settings.langs }
     val meta = remember(ver) { Settings.metaLanguage }
 
-    LazyColumn(
-        Modifier.fillMaxSize().padding(start = 48.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 90.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            Text("Settings", style = K.t(26.sp, FontWeight.Bold, ls = (-0.5).sp))
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Filters apply right away. A new country, service or metadata language refreshes the catalog.",
-                style = K.t(14.sp, color = K.Text2), modifier = Modifier.width(560.dp),
-            )
-            Spacer(Modifier.height(10.dp))
+    fun stored(p: Page): Set<String> = when (p) {
+        Page.Services -> enabled; Page.Langs -> langs; Page.Genres -> hiddenGenres; Page.Origins -> hiddenCountries
+        else -> emptySet()
+    }
+    fun sel(p: Page): Set<String> = draft ?: stored(p)
+
+    fun commit(p: Page) {
+        val d = draft ?: return
+        when (p) {
+            Page.Services -> Settings.setProviders(country, d)
+            Page.Langs -> Settings.setLangs(d)
+            Page.Genres -> Settings.setHiddenGenres(d)
+            Page.Origins -> Settings.setHiddenCountries(d)
+            else -> {}
         }
-        item {
-            SettingRow("Country", countryName(country), Modifier.focusRequester(firstRow)) {
-                spec = ChoiceSpec(
-                    "Country", Region.countries.map { Opt(it, countryName(it)) }.sortedBy { it.label }, multi = false, selected = setOf(country),
-                ) { Settings.setCountry(it.first()) }
-            }
+        draft = null
+    }
+    fun open(p: Page, from: String) {
+        lastMain = from; draft = if (p in setOf(Page.Services, Page.Langs, Page.Genres, Page.Origins)) stored(p) else null
+        focusedKey = null; page = p
+    }
+    fun leave() { commit(page); focusedKey = null; page = Page.Main }
+    // Leaving the page by any route (rail, another tab) must not lose a pending selection
+    val latestCommit by rememberUpdatedState { commit(page) }
+    DisposableEffect(Unit) { onDispose { latestCommit() } }
+    BackHandler(enabled = page != Page.Main) { leave() }
+
+    fun reset(defaults: Set<String>) = PaneRowSpec("reset", "Reset to defaults", gapBefore = true) { draft = defaults }
+    fun empty(why: String) = PaneRowSpec("empty", "Nothing to choose from yet", info = PaneInfo("Nothing here yet", why), onClick = { leave() })
+
+    fun pageInfo(p: Page): PaneInfo = when (p) {
+        Page.Main -> PaneInfo("Settings", "Your country and services decide what Cue downloads. Everything else only filters what you already have.")
+        Page.Country -> PaneInfo("Country", "Where you watch. Cue downloads only this country's catalog and replaces the current one.", countryName(country))
+        Page.Services -> PaneInfo(
+            "Services in ${countryName(country)}", "Cue downloads only titles that are on the services you pick. Availability follows JustWatch data for the country.",
+            count(sel(p).size, "service", "services"),
+        )
+        Page.Meta -> PaneInfo("Metadata language", "The language of titles and descriptions. Changing it refreshes the catalog.", languageName(meta))
+        Page.Mode -> PaneInfo("Original language", "Show everything, only some original languages, or leave some out.", mode.label)
+        Page.Langs -> PaneInfo(
+            if (mode == LangMode.ONLY) "Show only these languages" else "Hide these languages",
+            "Titles whose original language is unknown are never hidden.",
+            if (sel(p).isEmpty()) "None selected" else count(sel(p).size, "language", "languages"),
+        )
+        Page.Genres -> PaneInfo("Hidden genres", "Titles in these genres are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "genre", "genres"))
+        Page.Origins -> PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "country", "countries"))
+    }
+
+    fun toggle(p: Page, key: String) { val s = sel(p); draft = if (key in s) s - key else s + key }
+
+    fun rowsFor(p: Page): List<PaneRowSpec> = when (p) {
+        Page.Main -> buildList {
+            add(PaneRowSpec(
+                Page.Country.name, "Country", countryName(country), chevron = true,
+                info = PaneInfo("Country", "Where you watch. Changing it downloads that country's catalog and replaces the current one.", countryName(country)),
+            ) { open(Page.Country, Page.Country.name) })
+            add(PaneRowSpec(
+                Page.Services.name, "Services", count(enabled.size, "service", "services"), chevron = true,
+                info = PaneInfo("Services", "Cue downloads only titles that are on the services you pick.", count(enabled.size, "service", "services")),
+            ) { open(Page.Services, Page.Services.name) })
+            add(PaneRowSpec(
+                Page.Meta.name, "Metadata language", languageName(meta), chevron = true,
+                info = pageInfo(Page.Meta),
+            ) { open(Page.Meta, Page.Meta.name) })
+            add(PaneRowSpec(
+                Page.Mode.name, "Original language", mode.label, chevron = true,
+                info = PaneInfo(
+                    "Original language", "Filter by the language a title was made in. The first time you turn a filter on, Cue looks up the languages, which takes a few minutes.",
+                    mode.label,
+                ),
+            ) { open(Page.Mode, Page.Mode.name) })
+            if (mode != LangMode.OFF) add(PaneRowSpec(
+                Page.Langs.name, "Languages", summary(langs.map { languageName(it) }.sorted(), "None selected"), chevron = true,
+                info = PaneInfo(pageInfo(Page.Langs).title, pageInfo(Page.Langs).body, if (langs.isEmpty()) "None selected" else count(langs.size, "language", "languages")),
+            ) { open(Page.Langs, Page.Langs.name) })
+            add(PaneRowSpec(
+                Page.Genres.name, "Hidden genres", summary(hiddenGenres.sorted(), "None"), chevron = true,
+                info = PaneInfo("Hidden genres", "Titles in these genres are left out of the library.", if (hiddenGenres.isEmpty()) "None" else count(hiddenGenres.size, "genre", "genres")),
+            ) { open(Page.Genres, Page.Genres.name) })
+            add(PaneRowSpec(
+                Page.Origins.name, "Hidden countries", summary(hiddenCountries.map { countryName(it) }.sorted(), "None"), chevron = true,
+                info = PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (hiddenCountries.isEmpty()) "None" else count(hiddenCountries.size, "country", "countries")),
+            ) { open(Page.Origins, Page.Origins.name) })
         }
-        item {
-            val on = selectable.filter { it.code in enabled }
-            SettingRow("Services", "${on.size} of ${selectable.size} · " + summary(on.map { it.label }, "None", 2)) {
-                spec = ChoiceSpec(
-                    "Services in ${countryName(country)}", selectable.map { Opt(it.code, it.label) }, multi = true, selected = enabled,
-                    defaults = Providers.defaultsFor(country).map { it.code }.toSet(),
-                    note = "Availability depends on JustWatch data for the country.",
-                ) { Settings.setProviders(country, it) }
-            }
+        Page.Country -> Region.countries.map { it to countryName(it) }.sortedBy { it.second }
+            .map { (code, name) -> PaneRowSpec(code, name, checked = code == country) { Settings.setCountry(code); leave() } }
+        Page.Meta -> Settings.META_LANGUAGES.map { l ->
+            PaneRowSpec(l, languageName(l), checked = l == meta) { Settings.setMetaLanguage(l); leave() }
         }
-        item {
-            SettingRow("Metadata language", languageName(meta)) {
-                spec = ChoiceSpec("Metadata language", Settings.META_LANGUAGES.map { Opt(it, languageName(it)) }, multi = false, selected = setOf(meta)) {
-                    Settings.setMetaLanguage(it.first())
-                }
-            }
+        Page.Mode -> LangMode.entries.map { m ->
+            PaneRowSpec(
+                m.name, m.label, checked = m == mode,
+                info = PaneInfo(
+                    "Original language",
+                    when (m) {
+                        LangMode.OFF -> "Nothing is filtered by language."
+                        LangMode.ONLY -> "Only titles made in the languages you pick are shown."
+                        LangMode.HIDE -> "Titles made in the languages you pick are left out."
+                    },
+                    m.label,
+                ),
+            ) { Settings.setLangMode(m); leave() }
         }
-        item {
-            SettingRow("Original language", mode.label) {
-                spec = ChoiceSpec("Original language", LangMode.entries.map { Opt(it.name, it.label) }, multi = false, selected = setOf(mode.name)) {
-                    Settings.setLangMode(LangMode.valueOf(it.first()))
-                }
-            }
+        Page.Services -> selectable.map { pr -> PaneRowSpec(pr.code, pr.label, checked = pr.code in sel(p)) { toggle(p, pr.code) } } +
+            reset(Providers.defaultsFor(country).map { it.code }.toSet())
+        Page.Langs -> {
+            val keys = (c.allLanguages + langs).distinct()
+            if (keys.isEmpty()) listOf(empty(if (langLookup != null) "Looking up languages. The list fills in when it is done." else "Languages appear once Cue has looked them up."))
+            else keys.map { l -> PaneRowSpec(l, languageName(l), checked = l in sel(p)) { toggle(p, l) } } + reset(emptySet())
         }
-        if (mode != LangMode.OFF) item {
-            SettingRow("Languages", summary(langs.map { languageName(it) }.sorted(), "None selected")) {
-                val keys = (c.allLanguages + langs).distinct()
-                spec = ChoiceSpec(
-                    if (mode == LangMode.ONLY) "Show only these languages" else "Hide these languages",
-                    keys.map { Opt(it, languageName(it)) }, multi = true, selected = langs,
-                    note = "Original language comes from Wikidata, or from the main production country. Titles with an unknown language are never filtered out.",
-                ) { Settings.setLangs(it) }
-            }
+        Page.Genres -> {
+            val keys = (c.allGenres + hiddenGenres).distinct()
+            if (keys.isEmpty()) listOf(empty("Genres appear once the catalog has been downloaded."))
+            else keys.map { g -> PaneRowSpec(g, g, checked = g in sel(p)) { toggle(p, g) } } + reset(Settings.DEFAULT_HIDDEN_GENRES)
         }
-        item {
-            SettingRow("Hidden genres", summary(hiddenGenres.sorted(), "None")) {
-                val keys = (c.allGenres + hiddenGenres).distinct()
-                spec = ChoiceSpec(
-                    "Hidden genres", keys.map { Opt(it, it) }, multi = true, selected = hiddenGenres,
-                    defaults = Settings.DEFAULT_HIDDEN_GENRES,
-                ) { Settings.setHiddenGenres(it) }
-            }
-        }
-        item {
-            SettingRow("Hidden countries of origin", summary(hiddenCountries.map { countryName(it) }.sorted(), "None")) {
-                val keys = (c.allCountries + hiddenCountries).distinct()
-                spec = ChoiceSpec(
-                    "Hidden countries of origin", keys.map { Opt(it, countryName(it)) }.sortedBy { it.label }, multi = true, selected = hiddenCountries,
-                    defaults = emptySet(),
-                ) { Settings.setHiddenCountries(it) }
-            }
-        }
-        item {
-            Spacer(Modifier.height(6.dp))
-            val status = when {
-                syncing != null -> "Updating the catalog · ${syncing.first}% · ${syncing.second}"
-                error != null -> error
-                else -> "${c.titles.size} titles shown · ${c.raw.size} in the catalog"
-            }
-            Text(status, style = K.t(13.sp, color = if (error != null && syncing == null) K.Tomato else K.Text3), modifier = Modifier.width(560.dp))
+        Page.Origins -> {
+            val keys = (c.allCountries + hiddenCountries).distinct()
+            if (keys.isEmpty()) listOf(empty("Countries appear once the catalog has been downloaded."))
+            else keys.map { k -> k to countryName(k) }.sortedBy { it.second }.map { (k, n) -> PaneRowSpec(k, n, checked = k in sel(p)) { toggle(p, k) } } + reset(emptySet())
         }
     }
 
-    spec?.let { s -> ChoiceDialog(s) { spec = null } }
-}
-
-@Composable
-private fun SettingRow(name: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.width(560.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.06f), contentColor = K.Text,
-            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
-        ),
-    ) {
-        val cc = LocalContentColor.current
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, maxLines = 1, style = K.t(16.sp, FontWeight.SemiBold, cc), modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(16.dp))
-            Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(14.sp, color = cc.copy(alpha = 0.7f)), modifier = Modifier.widthIn(max = 320.dp))
-        }
+    // Initial focus: the row we came from, the selected item of a single choice, else the first row
+    fun focusKeyFor(p: Page): String? = when (p) {
+        Page.Main -> lastMain ?: Page.Country.name
+        Page.Country -> country; Page.Meta -> meta; Page.Mode -> mode.name
+        else -> null
     }
-}
 
-@Composable
-private fun ChoiceDialog(spec: ChoiceSpec, close: () -> Unit) {
-    var draft by remember { mutableStateOf(spec.selected) }
-    val finish = { if (spec.multi && draft != spec.selected) spec.onDone(draft); close() }
-    val selIndex = if (spec.multi) 0 else spec.options.indexOfFirst { it.key in spec.selected }.coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selIndex - 3).coerceAtLeast(0))
-    val focus = remember { FocusRequester() }
-    val doneFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(60); runCatching { if (spec.options.isEmpty()) doneFocus.requestFocus() else focus.requestFocus() } }
-    Dialog(onDismissRequest = finish) {
-        Column(Modifier.width(420.dp).clip(RoundedCornerShape(16.dp)).background(K.Surface).border(1.dp, K.Line, RoundedCornerShape(16.dp)).padding(vertical = 18.dp)) {
-            Text(spec.title, style = K.t(20.sp, FontWeight.SemiBold), modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
-            if (spec.options.isEmpty()) {
-                Text("Nothing to choose from yet. Refresh the catalog first.", style = K.t(14.sp, color = K.Text2), modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
-            } else {
-                LazyColumn(Modifier.height(380.dp), state = listState, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    items(spec.options, key = { it.key }) { o ->
-                        val on = o.key in draft
-                        val idx = spec.options.indexOf(o)
-                        OptionRow(
-                            o.label, on, spec.multi,
-                            if (idx == selIndex) Modifier.focusRequester(focus) else Modifier,
-                        ) {
-                            if (spec.multi) draft = if (on) draft - o.key else draft + o.key
-                            else { spec.onDone(setOf(o.key)); close() }
-                        }
-                    }
-                }
-            }
-            if (spec.note != null) {
-                Text(spec.note, style = K.t(12.sp, color = K.Text3, lh = 17.sp), modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp))
-            }
-            if (spec.multi) {
-                Row(Modifier.padding(start = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Done", selected = true, size = 14, modifier = Modifier.focusRequester(doneFocus)) { finish() }
-                    spec.defaults?.let { d -> Pill("Defaults", size = 14) { draft = d } }
-                }
-            }
-        }
+    val status = when {
+        langLookup != null -> "Looking up languages… $langLookup%"
+        syncing != null -> "Updating the catalog · ${syncing.first}% · ${syncing.second}"
+        error != null -> error
+        else -> "%,d of %,d titles shown".format(c.titles.size, c.raw.size)
     }
-}
+    val statusIsError = error != null && syncing == null && langLookup == null
 
-@Composable
-private fun OptionRow(label: String, on: Boolean, multi: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent, contentColor = if (on) K.Text else K.Text2,
-            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
-        ),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(15.sp, if (on) FontWeight.SemiBold else FontWeight.Normal, LocalContentColor.current), modifier = Modifier.weight(1f))
-            val cc = LocalContentColor.current
-            if (multi) {
-                Box(
-                    Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(if (on) cc else Color.Transparent)
-                        .border(1.5.dp, cc.copy(alpha = if (on) 1f else 0.5f), RoundedCornerShape(5.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (on) Canvas(Modifier.size(10.dp)) {
-                        val p = Path().apply { moveTo(0f, size.height * 0.55f); lineTo(size.width * 0.38f, size.height * 0.9f); lineTo(size.width, size.height * 0.12f) }
-                        drawPath(p, color = if (cc == Color.Black) Color.White else Color.Black, style = Stroke(width = size.width * 0.2f))
-                    }
-                }
-            } else if (on) Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cc))
-        }
-    }
+    val liveRows = rowsFor(page)
+    val info = liveRows.firstOrNull { it.key == focusedKey }?.info ?: pageInfo(page)
+
+    TwoPane(
+        Modifier.padding(start = 28.dp),
+        left = { ContextPanel(info, Modifier.padding(top = 8.dp, bottom = 28.dp), status = status, statusIsError = statusIsError) },
+        right = {
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    val deeper = targetState != Page.Main
+                    val dx: (Int) -> Int = { w -> if (deeper) w / 8 else -w / 8 }
+                    (slideInHorizontally(tween(250, easing = FastOutSlowInEasing), dx) + fadeIn(tween(250))) togetherWith
+                        (slideOutHorizontally(tween(250, easing = FastOutSlowInEasing)) { -dx(it) } + fadeOut(tween(200)))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "page",
+            ) { p ->
+                PaneList(rowsFor(p), focusKeyFor(p), onFocused = { focusedKey = it })
+            }
+        },
+    )
 }

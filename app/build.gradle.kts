@@ -12,10 +12,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
-        // Region: -Pcue.country=US (ISO 3166-1 alpha-2, default TR)
-        val country = (project.findProperty("cue.country") as String? ?: "TR").uppercase()
+        // Preselection fallback for the first-run country choice: -Pcue.country=US (ISO 3166-1 alpha-2; empty = none)
+        val country = (project.findProperty("cue.country") as String? ?: "").uppercase().filter { it.isLetter() }
         buildConfigField("String", "COUNTRY", "\"$country\"")
-        // Default services: -Pcue.providers=nfx,dnp,hlu (JustWatch short names; empty = the country's default list)
+        // Preselected services for that country: -Pcue.providers=nfx,dnp,hlu (JustWatch short names; empty = the country's default list)
         val providers = (project.findProperty("cue.providers") as String? ?: "").lowercase().filter { it.isLetterOrDigit() || it == ',' }
         buildConfigField("String", "PROVIDERS", "\"$providers\"")
     }

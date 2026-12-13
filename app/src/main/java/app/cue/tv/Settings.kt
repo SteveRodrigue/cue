@@ -21,7 +21,7 @@ data class FilterSnapshot(
 
 /**
  * Runtime settings, persisted in SharedPreferences "settings". Build properties (`cue.country`, `cue.providers`) are
- * only the defaults used until the user changes something in the app.
+ * only preselection fallbacks for the first-run flow.
  *
  * [version] increases on every change; the view model watches it to rebuild the catalog view or to refresh the catalog.
  */
@@ -45,6 +45,7 @@ object Settings {
     @Volatile private var langModeValue: LangMode = LangMode.OFF
     @Volatile private var langsValue: Set<String> = emptySet()
     /** Country -> explicitly chosen provider codes. Countries without an entry use the build override or the default list. */
+    @Volatile private var setupDoneValue = false
     @Volatile private var providerChoices: Map<String, Set<String>> = emptyMap()
 
     /** Loads the stored values. Called once from [CueApp.onCreate]. */
@@ -58,10 +59,52 @@ object Settings {
         p.getStringSet("hiddenCountries", null)?.let { hiddenCountriesValue = it.toSet() }
         p.getString("langMode", null)?.let { m -> runCatching { LangMode.valueOf(m) }.getOrNull()?.let { langModeValue = it } }
         p.getStringSet("langs", null)?.let { langsValue = it.toSet() }
+        setupDoneValue = p.getBoolean("setupDone", false)
         providerChoices = p.all.entries
             .filter { it.key.startsWith("providers.") }
             .mapNotNull { (k, v) -> (v as? Set<*>)?.let { s -> k.removePrefix("providers.") to s.filterIsInstance<String>().toSet() } }
             .toMap()
+    }
+
+    /** True once the first-run choice (country and services) was made, or an existing catalog was adopted. */
+    val setupDone: Boolean get() = setupDoneValue
+
+    /** Country preselected in the first-run flow: the device's country if it is selectable, else the `cue.country` build property if given, else US. */
+    fun suggestedCountry(): String {
+        val device = Locale.getDefault().country.uppercase(Locale.ROOT)
+        if (device in Region.countries) return device
+        cleanCountry(BuildConfig.COUNTRY)?.takeIf { it in Region.countries }?.let { return it }
+        return "US"
+    }
+
+    /** Metadata language preselected in the first-run flow: the device language if supported, else English. */
+    fun suggestedMetaLanguage(): String = Locale.getDefault().language.takeIf { it in META_LANGUAGES } ?: "en"
+
+    /** Ends the first-run flow with the user's choice. Everything is stored in one commit; the caller starts the sync. */
+    fun completeSetup(country: String, codes: Set<String>) {
+        val c = cleanCountry(country) ?: return
+        countryValue = c
+        providerChoices = providerChoices + (c to codes)
+        metaLanguageValue = suggestedMetaLanguage()
+        setupDoneValue = true
+        commit { putString("country", c); putStringSet("providers.$c", codes.toSet()); putString("metaLanguage", metaLanguageValue); putBoolean("setupDone", true) }
+    }
+
+    /**
+     * An app that already has a catalog skips the first-run flow: the catalog's own country and services become the
+     * explicit settings, so nothing is re-downloaded.
+     */
+    fun adoptExisting(country: String?, codes: Set<String>) {
+        if (setupDoneValue) return
+        val c = country?.let(::cleanCountry)
+        setupDoneValue = true
+        commit {
+            putBoolean("setupDone", true)
+            if (c != null && prefs?.contains("country") != true) { countryValue = c; putString("country", c) }
+            if (c != null && !providerChoices.containsKey(c) && codes.isNotEmpty()) {
+                providerChoices = providerChoices + (c to codes); putStringSet("providers.$c", codes.toSet())
+            }
+        }
     }
 
     val country: String get() = countryValue

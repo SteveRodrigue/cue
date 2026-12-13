@@ -76,6 +76,9 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
     /** The same data with the current settings applied. */
     fun rebuild() = Catalog(raw, updated, yt, version, built)
 
+    /** The same catalog with replaced titles (for example after original languages were looked up). */
+    fun withRaw(newRaw: List<Title>) = Catalog(newRaw, updated, yt, version, built)
+
     /** True when the catalog file was built for another country, metadata language or service set than the current settings. */
     fun needsSync(): Boolean {
         val b = built ?: return true
@@ -193,8 +196,8 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
                     }
                     r.endObject()
                     val (ytTitles, ytShows) = YtSync.load(ctx)
-                    list.addAll(0, ytTitles)
-                    Catalog(list, updated, ytShows, version, Built(bCountry, bLang, bProviders))
+                    // Original languages looked up on demand are stored apart from the catalog and applied here
+                    Catalog(ytTitles + Languages.apply(ctx, list), updated, ytShows, version, Built(bCountry, bLang, bProviders))
                 }
             }.onFailure { Log.w("Cue", "load", it) }.getOrNull()
         }

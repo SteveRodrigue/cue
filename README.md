@@ -28,7 +28,7 @@ A background sync pulls the catalog, normalises it and writes `catalog.json` to 
 
 ## Data sources
 
-Catalog, availability and ratings are fetched at runtime from publicly reachable endpoints of JustWatch, IMDb, Apple TV and YouTube; Rotten Tomatoes scores reach the app through JustWatch. Original languages come from Wikidata's official query service (CC0 data). Cue is not affiliated with or endorsed by any of these services. Apart from Wikidata, the endpoints are unofficial and may change; use for personal, non-commercial purposes and respect each service's terms.
+Catalog, availability and ratings are fetched at runtime from publicly reachable endpoints of JustWatch, IMDb, Apple TV and YouTube; Rotten Tomatoes scores reach the app through JustWatch. Original languages come from Wikidata's official query service (CC0 data), fetched only if you use the original-language filter. Cue is not affiliated with or endorsed by any of these services. Apart from Wikidata, the endpoints are unofficial and may change; use for personal, non-commercial purposes and respect each service's terms.
 
 ## Build and install
 
@@ -47,11 +47,13 @@ Release builds are signed with the debug key so they can be sideloaded. No keyst
 
 ### Country and services
 
-Cue builds its catalog for one country and a set of streaming services. Both have build-time defaults and can be changed in the app (see [In-app settings](#in-app-settings)).
+Cue builds its catalog for one country and a set of streaming services. **Nothing is downloaded until you choose them**: on first launch a two-step flow asks "Where do you watch?" (the device's country is preselected when supported, otherwise US) and "Which services do you have?" (the country's defaults are preselected); only then does the first download start, for exactly that country and those services. The metadata language preselects the device language when supported, otherwise English. Both choices can be changed later (see [In-app settings](#in-app-settings)).
+
+The build properties below only preselect the first-run choice:
 
 | Build property | Meaning | Default |
 | --- | --- | --- |
-| `-Pcue.country=US` | ISO 3166-1 alpha-2 country, exposed as `BuildConfig.COUNTRY` | `TR` |
+| `-Pcue.country=US` | ISO 3166-1 alpha-2 country, exposed as `BuildConfig.COUNTRY`; preselected when the device country is not selectable | none (US) |
 | `-Pcue.providers=nfx,dnp,hlu` | Comma separated service codes (exposed as `BuildConfig.PROVIDERS`); empty means the country's default list | empty |
 
 ```sh
@@ -86,14 +88,14 @@ Notes:
 
 ### In-app settings
 
-Open **Settings** from the left menu (gear icon, above Refresh). Values are stored on the device (SharedPreferences `settings`); the build properties above are only the defaults.
+Open **Settings** from the left menu (gear icon, above Refresh). Values are stored on the device (SharedPreferences `settings`); the build properties above are only first-run preselections. Settings follows the Apple TV pattern: a context panel on the left explains the focused row and shows its current value; choices open as sub-pages on the right (Back returns to the row you came from). Single choices apply when picked, multiple choices when you leave the sub-page.
 
 | Setting | Effect |
 | --- | --- |
-| Country | Switches the whole catalog to that country and refreshes it. Services reset to that country's defaults unless you chose some for it before. |
+| Country | Downloads the new country's catalog and replaces the current one; no other country is kept or prefetched. Services reset to that country's defaults unless you chose some for it before. |
 | Services | Toggles each service available in the selected country. Turning one off hides it at once; turning on a service that is not in the current catalog triggers a refresh. |
 | Metadata language | Language of titles and descriptions (`en`, `tr`, `de`, `fr`, `es`, `it`, `nl`). Changing it refreshes the catalog. Genres stay in English. |
-| Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue uses Wikidata's original language (matched by IMDb id) and falls back to the main language of the production country. Titles with an unknown language are never filtered out. |
+| Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue looks it up on Wikidata (matched by IMDb id) **only when you turn this filter on** (and on later refreshes only while it is on), for titles whose language is not cached yet; Settings shows "Looking up languages…" while it runs. Without a cached language it falls back to the main language of the production country. Titles with an unknown language are never filtered out. |
 | Hidden genres | Genres removed everywhere (rows, Explore, Search, recommendations, Tonight). Default: Kids & Family, Animation, Music & Musical. |
 | Hidden countries of origin | Production countries removed everywhere. Empty by default. |
 

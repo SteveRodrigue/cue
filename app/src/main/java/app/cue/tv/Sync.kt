@@ -93,6 +93,9 @@ object Sync {
         val lang = Settings.metaLanguage
         val storefront = Region.appleStorefront
         val enabled = enabledProviders()
+        val wantLanguages = Settings.langMode != LangMode.OFF
+        // Only the configured country is kept: lookups cached for another country are dropped
+        pkgCache.keys.retainAll(setOf(country))
         val appleViaApi = Providers.APPLE in enabled && storefront != null
         val allowed = enabled.toSet()
         val listQ = listQuery(country, lang)
@@ -155,8 +158,13 @@ object Sync {
             Log.i(TAG, "No Apple TV+ storefront known for $country; using JustWatch for Apple TV+")
         }
 
-        progress(98, "Countries of origin and languages")
-        runCatching { fixOrigins(ctx, byId) { p -> progress(98, "Countries of origin and languages · $p%") } }.onFailure { Log.w(TAG, "origin", it) }
+        // Original languages are looked up on demand: only while an original-language filter is active.
+        // Titles are matched to the cached languages when the catalog is loaded (see Languages.apply).
+        if (wantLanguages) {
+            progress(98, "Looking up languages")
+            runCatching { Languages.lookup(ctx, Languages.missing(ctx, byId.values)) { p -> progress(98, "Looking up languages · $p%") } }
+                .onFailure { Log.w(TAG, "languages", it) }
+        }
 
         progress(99, "Building recommendations")
         runCatching { buildSimilar(ctx, country, lang, enabled) }.onFailure { Log.w(TAG, "similar", it) }
@@ -222,74 +230,6 @@ object Sync {
             episodes = if (node.optString("objectType") == "SHOW") episodesIn(node, regionSeasons) else null,
             imdbId = c.optJSONObject("externalIds")?.strOrNull("imdbId"),
         )
-    }
-
-    // Language -> countries where it is spoken (in priority order)
-    private val LANG_COUNTRIES = mapOf(
-        "tr" to listOf("TR"), "ko" to listOf("KR"), "ja" to listOf("JP"), "zh" to listOf("CN", "TW", "HK"), "cn" to listOf("HK", "CN"),
-        "hi" to listOf("IN"), "ta" to listOf("IN"), "te" to listOf("IN"), "ml" to listOf("IN"), "bn" to listOf("IN", "BD"),
-        "ru" to listOf("RU"), "uk" to listOf("UA"), "pl" to listOf("PL"), "cs" to listOf("CZ"), "sk" to listOf("SK"), "hu" to listOf("HU"),
-        "ro" to listOf("RO"), "bg" to listOf("BG"), "sr" to listOf("RS"), "hr" to listOf("HR"), "sl" to listOf("SI"), "el" to listOf("GR"),
-        "fr" to listOf("FR", "BE", "CA", "CH"), "de" to listOf("DE", "AT", "CH"), "it" to listOf("IT"), "es" to listOf("ES", "MX", "AR", "CO", "CL", "PE", "UY"),
-        "pt" to listOf("BR", "PT"), "nl" to listOf("NL", "BE"), "da" to listOf("DK"), "sv" to listOf("SE"), "no" to listOf("NO"), "nb" to listOf("NO"),
-        "fi" to listOf("FI"), "is" to listOf("IS"), "et" to listOf("EE"), "lv" to listOf("LV"), "lt" to listOf("LT"),
-        "fa" to listOf("IR"), "he" to listOf("IL"), "ar" to listOf("EG", "LB", "SA", "AE", "JO", "MA", "TN", "QA", "SY", "PS"),
-        "th" to listOf("TH"), "id" to listOf("ID"), "tl" to listOf("PH"), "vi" to listOf("VN"),
-        "en" to listOf("US", "GB", "IE", "CA", "AU", "NZ"),
-    )
-
-    /**
-     * Resolves the original language of titles from Wikidata (P364, matched by IMDb id), since JustWatch has no such field.
-     * For co-productions the language is also matched to one of the producing countries to pick the main country.
-     */
-    private fun fixOrigins(ctx: Context, byId: LinkedHashMap<String, Title>, progress: (Int) -> Unit) {
-        // Languages are cached by IMDb id, so later syncs only look up titles that are new to the catalog.
-        val cacheFile = File(ctx.filesDir, "languages.json")
-        val cache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
-        runCatching {
-            val o = JSONObject(cacheFile.readText())
-            o.keys().forEach { k -> cache[k] = o.getString(k).split(" ").filter { it.isNotEmpty() } }
-        }
-        val missing = byId.values.mapNotNull { it.imdbId }.distinct().filter { !cache.containsKey(it) }
-        val chunks = missing.chunked(200)
-        val done = java.util.concurrent.atomic.AtomicInteger()
-        val deadline = System.currentTimeMillis() + 4 * 60_000L // never let this step block a sync for long
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
-        chunks.forEach { chunk ->
-            pool.execute {
-                if (System.currentTimeMillis() > deadline) return@execute
-                val values = chunk.joinToString(" ") { "\"$it\"" }
-                val q = "SELECT ?imdb (GROUP_CONCAT(DISTINCT ?l) AS ?langs) WHERE { VALUES ?imdb { $values } " +
-                    "?f wdt:P345 ?imdb; wdt:P364 ?lang. ?lang wdt:P218 ?l } GROUP BY ?imdb"
-                val text = runCatching { http("https://query.wikidata.org/sparql?format=json&query=" + URLEncoder.encode(q, "UTF-8"), null) }
-                    .onFailure { Log.w(TAG, "wikidata", it) }.getOrNull()
-                if (text != null) {
-                    val b = runCatching { JSONObject(text).getJSONObject("results").getJSONArray("bindings") }.getOrNull()
-                    val found = HashSet<String>()
-                    if (b != null) for (k in 0 until b.length()) {
-                        val o = b.getJSONObject(k)
-                        val id = o.getJSONObject("imdb").getString("value")
-                        cache[id] = o.getJSONObject("langs").getString("value").split(" ").map(::normalizeLanguage); found += id
-                    }
-                    // Titles Wikidata does not know are remembered as unknown, so they are not queried again
-                    if (b != null) chunk.forEach { if (it !in found) cache[it] = emptyList() }
-                }
-                progress(done.incrementAndGet() * 100 / chunks.size)
-            }
-        }
-        pool.shutdown()
-        pool.awaitTermination(5, java.util.concurrent.TimeUnit.MINUTES)
-        runCatching {
-            val o = JSONObject(); cache.forEach { (k, v) -> o.put(k, v.joinToString(" ")) }
-            cacheFile.writeText(o.toString())
-        }
-        byId.values.toList().forEach { t ->
-            val ls = t.imdbId?.let { cache[it] }?.takeIf { it.isNotEmpty() } ?: return@forEach
-            // Non-English languages first: "it en" -> Italian / Italy
-            val ordered = ls.sortedBy { if (it == "en") 1 else 0 }
-            val pick = if (t.countries.size > 1) ordered.firstNotNullOfOrNull { l -> LANG_COUNTRIES[l]?.firstOrNull { it in t.countries } } else null
-            byId[t.id] = t.copy(lang = ordered.firstOrNull(), origin = pick ?: t.origin)
-        }
     }
 
     private fun episodesIn(node: JSONObject, seasons: Int): Int? {
@@ -450,7 +390,7 @@ object Sync {
         return (0 until edges.length()).mapNotNull { edges.optJSONObject(it)?.optJSONObject("node")?.optString("id")?.ifEmpty { null } }
     }
 
-    private fun http(url: String, body: String?, headers: Map<String, String> = emptyMap()): String {
+    internal fun http(url: String, body: String?, headers: Map<String, String> = emptyMap()): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 20000; c.readTimeout = 40000
         c.setRequestProperty("User-Agent", UA)

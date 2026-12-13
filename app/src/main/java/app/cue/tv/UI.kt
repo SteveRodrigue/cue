@@ -120,7 +120,9 @@ fun App(vm: AppVm = viewModel()) {
             val error by vm.error.collectAsState()
             var stack by remember { mutableStateOf(listOf<Title>()) }
             val c = catalog
+            val needsSetup by vm.needsSetup.collectAsState()
             when {
+                c == null && needsSetup -> SetupScreen { country, codes -> vm.finishSetup(country, codes) }
                 c == null -> SyncScreen(syncing, error) { vm.refresh() }
                 else -> {
                     // The home screen stays in composition, so focus and scroll position survive navigating back
@@ -151,7 +153,8 @@ private fun SyncScreen(syncing: Pair<Int, String>?, error: String?, retry: () ->
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Wordmark(44)
         Spacer(Modifier.height(26.dp))
-        Text("Building your library", style = K.t(22.sp, FontWeight.SemiBold, K.Text2))
+        // Until the first sync starts (or fails) only the wordmark shows, so the first-run flow does not flash a "building" screen
+        if (syncing != null || error != null) Text("Building your library", style = K.t(22.sp, FontWeight.SemiBold, K.Text2))
         Spacer(Modifier.height(22.dp))
         if (syncing != null) {
             Box(Modifier.width(420.dp).height(3.dp).clip(CircleShape).background(K.Surface2)) {
@@ -389,7 +392,7 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
                 }
                 Tab.EXPLORE -> Explore(vm, c, hero, { focusedTitle = it }, open)
                 Tab.SEARCH -> SearchTab(vm, c, open)
-                Tab.SETTINGS -> SettingsScreen(c, syncing, error)
+                Tab.SETTINGS -> SettingsScreen(c, syncing, error, vm.langLookup.collectAsState().value)
             }
         }
         // Left menu: opens on a left press from any row

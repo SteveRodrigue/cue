@@ -8,11 +8,14 @@ Single-module Android app (`app/`), package `app.cue.tv`. Kotlin, Jetpack Compos
 | --- | --- |
 | `App.kt` | `Application`; configures the Coil image loader (memory and disk cache). |
 | `Region.kt` | Region values derived from the current country: Apple storefront id, Accept-Language, locale. |
-| `Settings.kt` | Runtime settings in SharedPreferences (country, services, metadata language, genre/country/language filters) with a version `StateFlow`; build properties are the defaults. |
+| `Settings.kt` | Runtime settings in SharedPreferences (country, services, metadata language, genre/country/language filters) with a version `StateFlow`; first-run state (`setupDone`) and preselection (device country/language; build properties are only fallbacks). |
 | `Providers.kt` | `Provider` data class, the provider registry and the per-country available/default service lists. |
-| `SettingsScreen.kt` | The Settings page and its choice dialogs. |
+| `SettingsScreen.kt` | The Settings page: two-pane layout (context panel + rows) with sub-pages instead of dialogs. |
+| `SetupScreen.kt` | First-run flow (country, services, "Build my library"); nothing is downloaded before it ends. |
+| `Panes.kt` | Shared two-pane components: context panel, row list, row. |
+| `Languages.kt` | On-demand original-language lookup (Wikidata) with a device cache (`languages.json`), applied to titles when the catalog loads. |
 | `Model.kt` | `Offer`, `Title` and JSON (de)serialisation; main-country heuristics. |
-| `Sync.kt` | Fetches the catalog from JustWatch (GraphQL, per enabled provider) and Apple TV (web API), resolves countries of origin and original languages via Wikidata, builds the similarity data, writes `catalog.json`. |
+| `Sync.kt` | Fetches the catalog from JustWatch (GraphQL, per enabled provider) and Apple TV (web API), looks up original languages via `Languages` only while an original-language filter is active, builds the similarity data for taste seeds (none on a fresh install; the detail page fetches similar titles lazily and caches them), writes `catalog.json`. |
 | `YtSync.kt` | Builds the optional curated YouTube catalog from `assets/youtube.json` into `youtube_catalog.json`. |
 | `Catalog.kt` | Loads `catalog.json` and the YouTube catalog; applies the Settings filters (a new `Catalog` view is built when they change); ordering, filtering, search, home rows; `Launcher` opens titles in the streaming apps. |
 | `Taste.kt` | Taste model: optional `taste.json`, in-app ratings, watch state, similarity, scoring and personal rows. |
@@ -23,8 +26,9 @@ Single-module Android app (`app/`), package `app.cue.tv`. Kotlin, Jetpack Compos
 ## Data flow
 
 ```
-JustWatch / Apple TV / Wikidata --> Sync --\
-                                            +--> catalog.json --> Catalog --> Taste --> UI
+JustWatch / Apple TV --> Sync --\
+                                 +--> catalog.json --> Catalog --> Taste --> UI
+Wikidata (on demand) -> Languages -> languages.json --^ (applied when the catalog loads)
 assets/youtube.json + YouTube/IMDb -> YtSync -> youtube_catalog.json -/        ^
                                                                                |
 IMDb "More like this" + JustWatch similar --> similar*.json -------------------+
