@@ -93,7 +93,7 @@ object Sync {
         val lang = Settings.metaLanguage
         val storefront = Region.appleStorefront
         val enabled = enabledProviders()
-        val wantLanguages = Settings.langMode != LangMode.OFF
+        val wantLanguages = Settings.langMode != LangMode.OFF && Settings.langs.isNotEmpty()
         // Only the configured country is kept: lookups cached for another country are dropped
         pkgCache.keys.retainAll(setOf(country))
         val appleViaApi = Providers.APPLE in enabled && storefront != null

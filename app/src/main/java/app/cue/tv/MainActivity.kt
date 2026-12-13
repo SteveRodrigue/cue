@@ -100,7 +100,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun ensureLanguages() {
         val c = catalog.value ?: return
-        if (Settings.langMode == LangMode.OFF || lookingUp || syncing.value != null) return
+        // Nothing is downloaded until the filter is on and at least one language is selected
+        if (Settings.langMode == LangMode.OFF || Settings.langs.isEmpty() || lookingUp || syncing.value != null) return
         lookingUp = true
         viewModelScope.launch {
             try {

@@ -205,9 +205,9 @@ class Taste(private val ctx: Context) {
         seedWatching = out
     }
 
-    /** Last-watched note: the episode for YouTube series, season/episode name for the imported history. */
+    /** Last-watched note: only for live-tracked YouTube series (other services give no up-to-date episode data). */
     fun lastNote(c: Catalog, t: Title): String? =
-        if (c.yt.containsKey(t.id)) "Episode ${episode(t)}" else seedWatching[t.id]?.first
+        if (c.yt.containsKey(t.id)) "Episode ${episode(t)}" else null
 
     /** In-progress titles (opened from the catalog and not finished, plus the imported history), most recent first. */
     fun continueRow(c: Catalog): List<Title> {

@@ -31,6 +31,15 @@ object Settings {
     /** Metadata languages offered in the app (JustWatch `language` argument). */
     val META_LANGUAGES = listOf("en", "tr", "de", "fr", "es", "it", "nl")
 
+    /**
+     * Original languages offered by the filter before anything has been looked up, so a language can be picked first
+     * and the lookup only starts once the filter actually has something to do.
+     */
+    val COMMON_LANGUAGES = listOf(
+        "en", "es", "fr", "de", "it", "pt", "nl", "sv", "da", "no", "fi", "is", "pl", "cs", "hu", "ro", "el", "ru", "uk",
+        "tr", "ar", "he", "fa", "hi", "ta", "te", "ml", "ja", "ko", "zh", "th", "id", "tl",
+    )
+
     val version = MutableStateFlow(0)
 
     @Volatile private var prefs: SharedPreferences? = null

@@ -119,7 +119,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             add(PaneRowSpec(
                 Page.Mode.name, "Original language", mode.label, chevron = true,
                 info = PaneInfo(
-                    "Original language", "Filter by the language a title was made in. The first time you turn a filter on, Cue looks up the languages, which takes a few minutes.",
+                    "Original language", "Filter by the language a title was made in. Languages are looked up only once you pick one, which takes a few minutes the first time.",
                     mode.label,
                 ),
             ) { open(Page.Mode, Page.Mode.name) })
@@ -158,7 +158,8 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
         Page.Services -> selectable.map { pr -> PaneRowSpec(pr.code, pr.label, checked = pr.code in sel(p)) { toggle(p, pr.code) } } +
             reset(Providers.defaultsFor(country).map { it.code }.toSet())
         Page.Langs -> {
-            val keys = (c.allLanguages + langs).distinct()
+            // Languages found in this catalog first (once looked up), then the common ones
+            val keys = (c.allLanguages + langs + Settings.COMMON_LANGUAGES).distinct()
             if (keys.isEmpty()) listOf(empty(if (langLookup != null) "Looking up languages. The list fills in when it is done." else "Languages appear once Cue has looked them up."))
             else keys.map { l -> PaneRowSpec(l, languageName(l), checked = l in sel(p)) { toggle(p, l) } } + reset(emptySet())
         }
