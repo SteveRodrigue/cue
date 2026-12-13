@@ -8,6 +8,19 @@ Cue is an Android TV app that answers "what should we watch tonight?". It builds
 
 Built with Kotlin and Jetpack Compose for TV. Nothing is bundled: all catalog data is fetched at runtime.
 
+![For You: personal rows with IMDb and Rotten Tomatoes scores](docs/screenshots/home.jpg)
+
+| | |
+|---|---|
+| ![Title details with deep links into each service](docs/screenshots/detail.jpg) | ![Tonight: pick a mood, get three films](docs/screenshots/tonight.jpg) |
+| **Details.** Scores, cast, trailer and one button per service that opens the title in its app. | **Tonight.** Pick a mood and a length, get three films that fit your taste. |
+| ![Explore with filters](docs/screenshots/explore.jpg) | ![Search across all services](docs/screenshots/search.jpg) |
+| **Explore.** Filter by service, genre, year, scores, length and country; ranked by Rotten Tomatoes by default. | **Search.** Titles, actors and directors across every service you have. |
+| ![First run: choose your services](docs/screenshots/setup-services.jpg) | ![Settings](docs/screenshots/settings.jpg) |
+| **First run.** Pick your country and services; only that catalog is downloaded. | **Settings.** Country, services, metadata language, original-language filter, hidden genres and countries. |
+
+<sub>Screenshots show the US catalog. Posters and artwork belong to their respective owners and are loaded at runtime from the data sources below.</sub>
+
 ## Features
 
 - Unified catalog of the streaming services you pick (Netflix, Prime Video, HBO Max, Apple TV+, Disney+, Hulu and local services per country) for one country
