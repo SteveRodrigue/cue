@@ -133,7 +133,7 @@ fun App(vm: AppVm = viewModel()) {
                         if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty()) { stack = listOf(it) }
                         stack.lastOrNull()?.let { top ->
                             BackHandler { stack = stack.dropLast(1) }
-                            Box(Modifier.fillMaxSize().background(K.Bg)) {
+                            Box(Modifier.fillMaxSize().background(K.Bg).trapFocus()) {
                                 androidx.compose.runtime.key(top.id) { DetailScreen(vm, c, top, back = { stack = stack.dropLast(1) }) { stack = stack + it } }
                             }
                         }
@@ -1248,7 +1248,7 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     val first = remember { FocusRequester() }
     BackHandler(enabled = active) { vm.tonight.value = false }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(K.Bg)) {
+    Box(Modifier.fillMaxSize().background(K.Bg).trapFocus()) {
         Backdrop(picks.firstOrNull(), heightFraction = 1f, dim = 0.55f)
         Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 26.dp)) {
             Pill("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, size = 13, modifier = Modifier.offset(x = (-14).dp)) { vm.tonight.value = false }
@@ -1313,3 +1313,7 @@ private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
         }
     }
 }
+
+/** Full-screen layers (details, Tonight) keep focus inside, so arrow keys never reach the hidden screen below. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.trapFocus(): Modifier = this.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
