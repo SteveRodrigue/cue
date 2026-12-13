@@ -19,14 +19,22 @@ android {
         val providers = (project.findProperty("cue.providers") as String? ?: "").lowercase().filter { it.isLetterOrDigit() || it == ',' }
         buildConfigField("String", "PROVIDERS", "\"$providers\"")
     }
+    // Optional release key from the environment (CUE_KEYSTORE, CUE_KEYSTORE_PASSWORD); without it, the debug key is used
+    val releaseKeystore = System.getenv("CUE_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = releaseKeystore
+            storePassword = System.getenv("CUE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("CUE_KEY_ALIAS") ?: "cue"
+            keyPassword = System.getenv("CUE_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // No release keystore is configured in this repo: release builds are signed with the debug key
-            // so they can be sideloaded. Provide your own signingConfig for distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

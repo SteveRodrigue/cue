@@ -65,18 +65,42 @@ A background sync pulls the catalog, normalises it and writes `catalog.json` to 
 
 Catalog, availability and ratings are fetched at runtime from publicly reachable endpoints of JustWatch, IMDb, Apple TV and YouTube; Rotten Tomatoes scores reach the app through JustWatch. Original languages come from Wikidata's official query service (CC0 data), fetched only if you use the original-language filter. Cue is not affiliated with or endorsed by any of these services. Apart from Wikidata, the endpoints are unofficial and may change; use for personal, non-commercial purposes and respect each service's terms.
 
-## Build and install
+## Install
+
+1. On the TV, turn on **Developer options** and **USB debugging** (on most TVs: Settings → System → About, press *Build* seven times).
+2. Download **Cue-x.y.z.apk** from the [latest release](https://github.com/amercans/cue/releases/latest).
+3. Install it from a computer on the same network:
+
+   ```sh
+   adb connect <tv-ip>:5555
+   adb install Cue-1.0.0.apk
+   ```
+
+   Or copy the file to the TV and open it with a file manager that can install apps.
+4. Open Cue, pick your country and services, and it builds your library in a couple of minutes.
+
+### Which TVs
+
+| Works | Not supported |
+|---|---|
+| Any **Android TV / Google TV** device on Android 9 or newer: Google TV Streamer, Chromecast with Google TV, Nvidia Shield, Xiaomi Mi Box and TV Stick, Sony Bravia, and Android TV models from TCL, Hisense, Philips and others | **Samsung** (Tizen), **LG** (webOS), **Apple TV**, Philips **Titan OS**, Roku: these are not Android, so they cannot run the app |
+
+Amazon **Fire TV** is Android-based and the app installs, but it is untested there and "Open in…" may behave differently with Amazon's builds of the streaming apps.
+
+Cue is not on Google Play. It relies on unofficial data endpoints and is meant for personal use, so it is shared here as source and as a sideloadable APK.
+
+## Build from source
 
 Requirements: JDK 17 and the Android SDK (set `sdk.dir` in `local.properties` or `ANDROID_HOME`).
 
 ```sh
-./gradlew assembleDebug                          # debug build, default country (TR)
-./gradlew assembleRelease -Pcue.country=US       # release build for the US catalog
-adb connect <tv-ip>:5555                         # or use a USB/Wi-Fi debugging connection
+./gradlew assembleDebug                          # debug build
+./gradlew assembleRelease                        # release build
+adb connect <tv-ip>:5555
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Release builds are signed with the debug key so they can be sideloaded. No keystore is included in this repository; add your own signing config if you distribute the app.
+Release builds use your own key when `CUE_KEYSTORE` and `CUE_KEYSTORE_PASSWORD` are set (alias `cue`, or `CUE_KEY_ALIAS`); otherwise they are signed with the debug key so they can still be sideloaded. No key is included in this repository.
 
 ## Configuration
 
