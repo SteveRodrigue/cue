@@ -8,12 +8,16 @@
 
 Most apps recommend more of the same. Cue lets you decide how far from your taste tonight's pick should be:
 
-| Closest | Adjacent | Wildcard |
+| Spot on | Nearby | Far out |
 |---|---|---|
-| ![Closest](docs/screenshots/mode-closest.jpg) | ![Adjacent](docs/screenshots/mode-adjacent.jpg) | ![Wildcard](docs/screenshots/mode-wildcard.jpg) |
+| ![Spot on](docs/screenshots/mode-spot.jpg) | ![Nearby](docs/screenshots/mode-nearby.jpg) | ![Far out](docs/screenshots/mode-far.jpg) |
 | **What fits you best.** The genres, countries and kinds of story you keep coming back to. | **Loved by people who love what you love.** Built from the IMDb and JustWatch "more like this" lists of your favourites. | **Not your usual, but outstanding.** Highly rated titles outside your comfort zone, for the nights you want to be surprised. |
 
-<sub>One taste profile, three distances. The switch sits at the top of For You, and the rows made for you follow it. Titles you have watched or marked "Not for me" never come back.</sub>
+<sub>One taste profile, three distances. Titles you have watched or marked "Not for me" never come back.</sub>
+
+![The taste switch: press OK to choose how far to go](docs/screenshots/mode-open.jpg)
+
+The switch sits at the top right of For You, Series and Films. Collapsed, it shows the current distance; press OK to open the three choices. The rows made for you and every "Best in <genre>" row follow it.
 
 ## How Cue learns your taste
 
@@ -43,7 +47,7 @@ Cue builds one browsable catalog of what is available on the streaming services 
 
 - Unified catalog of the streaming services you pick (Netflix, Prime Video, HBO Max, Apple TV+, Disney+, Hulu and local services per country) for one country
 - IMDb and Rotten Tomatoes scores on posters and detail pages, with a Rotten Tomatoes-first default ranking
-- A taste profile with three distances (Closest, Adjacent, Wildcard), built from your in-app ratings and an optional imported history
+- A taste profile with three distances (Spot on, Nearby, Far out), built from your in-app ratings and an optional imported history
 - "More like this" on every title (IMDb and JustWatch similarity), "Best in <genre>" rows ordered by your taste, and genre collections
 - Hold OK on any poster for quick marks (watched, watching, my list, loved it, not for me)
 - "Tonight": pick a mood and a length, get three fitting movies

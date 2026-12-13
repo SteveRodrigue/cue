@@ -13,9 +13,9 @@ import kotlin.math.sqrt
  *  - in-app ratings (thumbs down -1, thumbs up 1, double thumbs up 2): SharedPreferences, take effect immediately
  */
 enum class Mode(val label: String, val hint: String) {
-    SAME("Closest", "What fits your history best"),
-    NEAR("Adjacent", "Loved by people who love what you love"),
-    FAR("Wildcard", "Not your usual, but outstanding"),
+    SAME("Spot on", "What fits your history best"),
+    NEAR("Nearby", "Loved by people who love what you love"),
+    FAR("Far out", "Not your usual, but outstanding"),
 }
 
 class Taste(private val ctx: Context) {
@@ -306,8 +306,8 @@ class Taste(private val ctx: Context) {
     }
 
     /** For genres ordered by taste: the best-fitting, highest-rated titles of each genre ("Best in Crime"). */
-    fun genreBest(c: Catalog, kind: Kind, n: Int): List<Row> {
-        val pool = recommendations(c, limit = 3000, mode = Mode.SAME)
+    fun genreBest(c: Catalog, kind: Kind, n: Int, mode: Mode = Mode.SAME): List<Row> {
+        val pool = recommendations(c, limit = 3000, mode = mode)
             .filter { (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) && (it.imdb ?: 0.0) >= 7.0 }
         val order = (c.preferredGenres ?: genreW.entries.sortedByDescending { it.value }.map { it.key })
             .filter { it !in c.blockedGenres && it != "Drama" }

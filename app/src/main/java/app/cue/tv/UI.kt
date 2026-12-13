@@ -1,5 +1,6 @@
 package app.cue.tv
 
+import androidx.compose.animation.animateContentSize
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -486,20 +487,36 @@ private fun RailItem(icon: ImageVector, label: String, selected: Boolean, open: 
     }
 }
 
-/** How far from your taste the personal rows go; always visible at the top of For You. */
+/** How far from your taste the recommendations go. Collapsed it shows the current mode; OK opens the three choices. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val reqs = remember { Mode.entries.associateWith { FocusRequester() } }
+    BackHandler(enabled = expanded) { expanded = false }
     Column(modifier, horizontalAlignment = Alignment.End) {
         Row(
-            Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
+            Modifier.onFocusChanged { if (!it.hasFocus) expanded = false }
+                .focusProperties { enter = { reqs.getValue(mode) } }.focusGroup()
+                .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp)
+                .animateContentSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(Icons.Outlined.AutoAwesome, null, Modifier.padding(start = 10.dp, end = 4.dp).size(16.dp), colorFilter = ColorFilter.tint(K.Text2))
-            Mode.entries.forEach { m -> Pill(m.label, selected = m == mode, size = 14) { setMode(m) } }
+            // The current mode stays in place when the choices open, so focus never jumps away
+            Mode.entries.filter { expanded || it == mode }.forEach { m ->
+                androidx.compose.runtime.key(m) {
+                    Pill(m.label, selected = expanded && m == mode, size = 14, modifier = Modifier.focusRequester(reqs.getValue(m))) {
+                        if (!expanded) expanded = true else { setMode(m); expanded = false }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
-        Text(mode.hint, maxLines = 1, style = K.t(13.sp, color = K.Text2), modifier = Modifier.padding(end = 14.dp))
+        Text((if (expanded) "How far from your taste?" else mode.hint), maxLines = 1,
+            style = K.t(13.sp, FontWeight.Medium, K.Text).copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.9f), blurRadius = 10f)),
+            modifier = Modifier.padding(end = 14.dp))
     }
 }
 
@@ -515,11 +532,11 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                 val rec = vm.taste.recommendations(c, limit = 140, mode = mode)
                 r += Row("Series for you", rec.filter { it.isShow }.take(30).sortedWith(rtOrder))
                 r += Row("Films for you", rec.filter { !it.isShow }.take(30).sortedWith(rtOrder))
-                r += vm.taste.genreBest(c, Kind.ALL, 4)
+                r += vm.taste.genreBest(c, Kind.ALL, 4, mode)
             } else {
                 // Series / Films: catalog rows; the personal rows from For You are not repeated here
                 r += c.homeRows(kind).map { row -> Row(row.title, row.items.filter { !vm.taste.isHidden(it) }) }
-                r += vm.taste.genreBest(c, kind, 5)
+                r += vm.taste.genreBest(c, kind, 5, mode)
                 r += vm.taste.collections(c, kind)
             }
             val ofKind = { t: Title -> kind == Kind.ALL || (kind == Kind.SHOW) == t.isShow }
@@ -535,9 +552,14 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
     }
     val firstCard = remember { FocusRequester() }
     var didFocus by remember { mutableStateOf(false) }
+    // After a mark from the quick menu the card may leave its row; keep focus at the same spot
+    val restore = remember { FocusRequester() }
+    val lastPos = remember { IntArray(2) }
+    var handledVer by remember { mutableStateOf(ver) }
     LaunchedEffect(rows) {
         val r = rows ?: return@LaunchedEffect
         if (!didFocus) { r.firstOrNull()?.items?.firstOrNull()?.let(onFocus); delay(60); runCatching { firstCard.requestFocus() }; didFocus = true }
+        else if (ver != handledVer) { handledVer = ver; delay(120); runCatching { restore.requestFocus() } }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -547,8 +569,8 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(200.dp).padding(start = 24.dp, top = 4.dp)) {
-            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = if (kind == Kind.ALL) 500.dp else null)
-            if (kind == Kind.ALL) TasteSwitch(mode, setMode, Modifier.align(Alignment.TopEnd).padding(end = 40.dp))
+            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = 500.dp)
+            TasteSwitch(mode, setMode, Modifier.align(Alignment.TopEnd).padding(end = 40.dp))
         }
         val list = rows
         if (list == null) {
@@ -583,16 +605,20 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(start = 24.dp, end = 48.dp),
                         ) {
+                            val atRestore = { ii: Int -> lastPos[0] == ri && minOf(lastPos[1], row.items.size - 1) == ii }
+                            val track = { ii: Int -> { t: Title -> lastPos[0] = ri; lastPos[1] = ii; onFocus(t) } }
                             if (row.title == CONTINUE) itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 WatchingCard(
-                                    t, vm.taste.lastNote(c, t), onFocus,
-                                    Modifier.width(400.dp).height(132.dp).then(if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier),
+                                    t, vm.taste.lastNote(c, t), track(ii),
+                                    Modifier.width(400.dp).height(132.dp).then(if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
+                                        .then(if (atRestore(ii)) Modifier.focusRequester(restore) else Modifier),
                                 ) { open(t) }
                             } else itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 PosterCard(
                                     t, vm.taste.rating(t),
-                                    modifier = if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier,
-                                    onFocus = onFocus,
+                                    modifier = (if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
+                                        .then(if (atRestore(ii)) Modifier.focusRequester(restore) else Modifier),
+                                    onFocus = track(ii),
                                 ) { open(t) }
                             }
                         }
