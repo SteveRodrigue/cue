@@ -1,0 +1,1271 @@
+package app.cue.tv
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.SurfaceDefaults
+import androidx.tv.material3.Text
+import androidx.tv.material3.darkColorScheme
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import java.util.Locale
+
+// ======================================================================
+//  App shell
+// ======================================================================
+
+@Composable
+fun App(vm: AppVm = viewModel()) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = K.Focus, background = K.Bg, surface = K.Surface)) {
+        val quickOpen = vm.quick.collectAsState().let { st -> remember { androidx.compose.runtime.derivedStateOf { st.value != null } } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalQuick provides { t: Title -> vm.quick.value = t }, LocalQuickOpen provides quickOpen) {
+        Surface(Modifier.fillMaxSize(), colors = SurfaceDefaults.colors(containerColor = K.Bg)) {
+            val catalog by vm.catalog.collectAsState()
+            val syncing by vm.syncing.collectAsState()
+            val error by vm.error.collectAsState()
+            var stack by remember { mutableStateOf(listOf<Title>()) }
+            val c = catalog
+            when {
+                c == null -> SyncScreen(syncing, error) { vm.refresh() }
+                else -> {
+                    // The home screen stays in composition, so focus and scroll position survive navigating back
+                    Box(Modifier.fillMaxSize()) {
+                        val tonightOpen by vm.tonight.collectAsState()
+                        HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen) { stack = listOf(it) }
+                        if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty()) { stack = listOf(it) }
+                        stack.lastOrNull()?.let { top ->
+                            BackHandler { stack = stack.dropLast(1) }
+                            Box(Modifier.fillMaxSize().background(K.Bg)) {
+                                androidx.compose.runtime.key(top.id) { DetailScreen(vm, c, top, back = { stack = stack.dropLast(1) }) { stack = stack + it } }
+                            }
+                        }
+                        val q by vm.question.collectAsState()
+                        q?.let { WatchedQuestion(vm, it) }
+                        val qm by vm.quick.collectAsState()
+                        qm?.let { QuickMenu(vm, it) }
+                    }
+                }
+            }
+        }
+    }
+        }
+}
+
+@Composable
+private fun SyncScreen(syncing: Pair<Int, String>?, error: String?, retry: () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Wordmark(44)
+        Spacer(Modifier.height(26.dp))
+        Text("Building your library", style = K.t(22.sp, FontWeight.SemiBold, K.Text2))
+        Spacer(Modifier.height(22.dp))
+        if (syncing != null) {
+            Box(Modifier.width(420.dp).height(3.dp).clip(CircleShape).background(K.Surface2)) {
+                Box(Modifier.fillMaxWidth(syncing.first / 100f).fillMaxHeight().background(K.Accent))
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(syncing.second, style = K.t(15.sp, color = K.Text2))
+            Spacer(Modifier.height(4.dp))
+            Text("First run takes a couple of minutes.", style = K.t(13.sp, color = K.Text3))
+        }
+        if (error != null) {
+            Text(error, style = K.t(14.sp, color = K.Tomato)); Spacer(Modifier.height(14.dp))
+            Pill("Try again", onClick = retry)
+        }
+    }
+}
+
+// ======================================================================
+//  Building blocks
+// ======================================================================
+
+@Composable
+fun Pill(
+    label: String,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    size: Int = 15,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+            contentColor = if (selected) K.Text else K.Text2,
+            focusedContainerColor = K.Focus,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Image(icon, null, Modifier.size((size + 3).dp), colorFilter = ColorFilter.tint(LocalContentColor.current))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(label, maxLines = 1, softWrap = false, style = K.t(size.sp, FontWeight.Medium, LocalContentColor.current))
+        }
+    }
+}
+
+private val CARD_W = 128.dp
+private const val CONTINUE = "Continue watching"
+
+val LocalQuick = androidx.compose.runtime.staticCompositionLocalOf<(Title) -> Unit> { {} }
+val LocalQuickOpen = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
+
+@Composable
+fun PosterCard(
+    t: Title,
+    myRating: Int? = null,
+    modifier: Modifier = Modifier,
+    onFocus: (Title) -> Unit = {},
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val quick = LocalQuick.current
+    val menuOpen by LocalQuickOpen.current
+    var pressed by remember { mutableStateOf(false) }
+    val self = remember { FocusRequester() }
+    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; delay(40); runCatching { self.requestFocus() } } }
+    Column(Modifier.width(CARD_W)) {
+        Surface(
+            onClick = onClick,
+            onLongClick = { pressed = true; quick(t) },
+            modifier = modifier.focusRequester(self).width(CARD_W).aspectRatio(2f / 3f)
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus(t) },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            glow = ClickableSurfaceDefaults.glow(
+                focusedGlow = androidx.tv.material3.Glow(elevationColor = Color.Black.copy(alpha = 0.85f), elevation = 18.dp),
+            ),
+            colors = ClickableSurfaceDefaults.colors(containerColor = K.Surface, focusedContainerColor = K.Surface),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (t.poster != null) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current).data(t.poster).crossfade(120).size(272, 408).build(),
+                        contentDescription = t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(t.title, style = K.t(12.sp, FontWeight.Medium), modifier = Modifier.padding(10.dp))
+                }
+                if (focused) Row(Modifier.align(Alignment.BottomStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val many = t.platforms.size > 1
+                    t.platforms.forEach { p ->
+                        Box(
+                            Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 5.dp, vertical = 2.dp),
+                        ) {
+                            Text(if (many) p.tiny else p.short, maxLines = 1, softWrap = false, style = K.t(9.sp, FontWeight.Bold, p.color))
+                        }
+                    }
+                }
+                if (myRating != null) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
+                        Image(if (myRating < 0) ThumbDown else ThumbUp, null, Modifier.size(12.dp))
+                    }
+                }
+            }
+        }
+        // Apple TV style: the area under the card only fills while focused; space is reserved so the layout does not jump
+        Spacer(Modifier.height(12.dp))
+        // The title is already on the poster: only the scores are shown below, while focused
+        Box(Modifier.height(18.dp).alpha(if (focused) 1f else 0f)) { Scores(t) }
+    }
+}
+
+/**
+ * The focused title's backdrop fills the screen; the text side and bottom fade into the background.
+ * The poster colour spreads from the bottom as a soft glow (ambilight feel).
+ */
+@Composable
+private fun BoxScope.Backdrop(t: Title?, heightFraction: Float = 0.78f, dim: Float = 0f) {
+    val url = t?.backdrop ?: t?.poster
+    val amb = rememberAmbient(url)
+    Crossfade(targetState = url, animationSpec = tween(420), label = "bd", modifier = Modifier.fillMaxSize()) { u ->
+        if (u != null) {
+            val s = remember { androidx.compose.animation.core.Animatable(1.045f) }
+            LaunchedEffect(Unit) { s.animateTo(1f, tween(1800, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(u).size(1280, 720).build(),
+                contentDescription = null, contentScale = ContentScale.Crop, alpha = 1f - dim,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = s.value; scaleY = s.value
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.75f, 0.25f)
+                },
+            )
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.horizontalGradient(0f to K.Bg.copy(alpha = 0.97f), 0.32f to K.Bg.copy(alpha = 0.86f), 0.58f to K.Bg.copy(alpha = 0.32f), 0.8f to Color.Transparent),
+        ),
+    )
+    val f = heightFraction.coerceIn(0.4f, 1f)
+    val bottom = if (f >= 1f) Brush.verticalGradient(0.45f to Color.Transparent, 1f to K.Bg.copy(alpha = 0.8f))
+    else Brush.verticalGradient(f * 0.5f to Color.Transparent, f to K.Bg.copy(alpha = 0.96f), 1f to K.Bg)
+    Box(Modifier.fillMaxSize().background(bottom))
+    Box(
+        Modifier.fillMaxSize().drawWithContent {
+            drawRect(
+                Brush.radialGradient(
+                    listOf(amb.copy(alpha = 0.32f), amb.copy(alpha = 0.10f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.3f, size.height * 1.08f),
+                    radius = size.width * 0.78f,
+                ),
+            )
+        },
+    )
+}
+
+private fun metaLine(t: Title, total: Boolean = false): String = listOfNotNull(
+    t.year?.toString(),
+    if (t.isShow) (t.seasons?.let { if (it == 1) "1 season" else "$it seasons" } ?: "Series") else t.runtime?.let { formatRuntime(it) },
+    if (t.isShow) t.episodes?.let { "$it episodes" } else null,
+    t.totalMinutes?.takeIf { total }?.let { m -> if (m >= 90) "~${(m + 30) / 60}h total" else "~${m}m total" },
+    t.mainCountry?.let { countryName(it) },
+).joinToString("   ·   ")
+
+private fun formatRuntime(m: Int) = if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
+
+/** Info block shown over the backdrop for the focused title. */
+@Composable
+private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false) {
+    if (t == null) return
+    Column(Modifier.width(if (compact) 620.dp else 560.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { t.platforms.forEach { PlatformTag(it) } }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            t.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = K.t(if (compact) 24.sp else 30.sp, FontWeight.Bold, lh = if (compact) 28.sp else 34.sp, ls = (-0.6).sp),
+            
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(metaLine(t), maxLines = 1, style = K.t(14.sp, FontWeight.Medium, K.Text2))
+        if (t.genres.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(t.genres.take(3).joinToString("  ·  "), maxLines = 1, style = K.t(13.sp, color = K.Text3))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Scores(t, big = true)
+            if (watched) {
+                Spacer(Modifier.width(18.dp))
+                Text("Watched", style = K.t(13.sp, FontWeight.Medium, K.Text3))
+            }
+        }
+        if (!compact) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                t.description ?: t.genres.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = K.t(15.sp, color = K.Text2, lh = 21.sp), modifier = Modifier.width(480.dp),
+            )
+        }
+    }
+}
+
+// ======================================================================
+//  Home
+// ======================================================================
+
+private enum class Tab(val label: String, val kind: Kind = Kind.ALL) {
+    FOR_YOU("For You"), SERIES("Series", Kind.SHOW), FILMS("Films", Kind.MOVIE), EXPLORE("Explore"), SEARCH("Search"),
+    /** Reached from the bottom of the rail, not from the main tab list */
+    SETTINGS("Settings")
+}
+private val Tab.isBrowse get() = this == Tab.FOR_YOU || this == Tab.SERIES || this == Tab.FILMS
+
+@Composable
+private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error: String?, active: Boolean, open: (Title) -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
+    BackHandler(enabled = active && tab != Tab.FOR_YOU) { tab = Tab.FOR_YOU }
+    var focusedTitle by remember { mutableStateOf<Title?>(null) }
+    var hero by remember { mutableStateOf<Title?>(null) }
+    LaunchedEffect(focusedTitle) { delay(180); hero = focusedTitle } // debounce while scrolling fast
+
+    Box(Modifier.fillMaxSize()) {
+        if (tab != Tab.SEARCH && tab != Tab.SETTINGS) Backdrop(hero, heightFraction = if (tab.isBrowse) 0.72f else 0.5f, dim = if (tab == Tab.EXPLORE) 0.35f else 0f)
+        var mode by remember { mutableStateOf(vm.taste.mode) }
+        Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 22.dp).clipToBounds()) {
+            when (tab) {
+                Tab.FOR_YOU, Tab.SERIES, Tab.FILMS -> androidx.compose.runtime.key(tab) {
+                    ForYou(vm, c, hero, mode, tab.kind, active, { focusedTitle = it }, open)
+                }
+                Tab.EXPLORE -> Explore(vm, c, hero, { focusedTitle = it }, open)
+                Tab.SEARCH -> SearchTab(vm, c, open)
+                Tab.SETTINGS -> SettingsScreen(c, syncing, error)
+            }
+        }
+        // Left menu: opens on a left press from any row
+        Rail(vm, c, tab, syncing, error, mode, { mode = it; vm.taste.mode = it }) { tab = it }
+    }
+}
+
+private val Tab.icon: ImageVector
+    get() = when (this) {
+        Tab.FOR_YOU -> Icons.Outlined.Home
+        Tab.SERIES -> Icons.Outlined.Tv
+        Tab.FILMS -> Icons.Outlined.Movie
+        Tab.EXPLORE -> Icons.Outlined.Tune
+        Tab.SEARCH -> Icons.Outlined.Search
+        Tab.SETTINGS -> Icons.Outlined.Settings
+    }
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun Rail(
+    vm: AppVm, c: Catalog, tab: Tab, syncing: Pair<Int, String>?, error: String?,
+    mode: Mode, setMode: (Mode) -> Unit, select: (Tab) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val reqs = remember { Tab.entries.associateWith { FocusRequester() } }
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Close the menu when a tab is picked: focus moves into the new page's content
+    val go: (Tab) -> Unit = { t ->
+        select(t)
+        scope.launch {
+            repeat(6) {
+                delay(120)
+                if (!open) return@launch
+                fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+            }
+        }
+    }
+    val w by androidx.compose.animation.core.animateDpAsState(if (open) 250.dp else 64.dp, label = "rail")
+    val shade by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, label = "shade")
+    // While open the content behind it dims; while closed only a thin shadow remains
+    if (shade > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * shade)))
+    Box(
+        Modifier.fillMaxHeight().width(w)
+            .background(Brush.horizontalGradient(0f to K.Bg.copy(alpha = 0.55f + 0.43f * shade), 1f to K.Bg.copy(alpha = 0.92f * shade)))
+            .onFocusChanged { open = it.hasFocus }
+            .focusProperties { enter = { reqs[tab] ?: FocusRequester.Default } }
+            .focusGroup(),
+    ) {
+        Column(Modifier.fillMaxHeight().padding(start = 10.dp, end = 10.dp, top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.height(40.dp).padding(start = 12.dp).alpha(shade), contentAlignment = Alignment.CenterStart) { if (shade > 0.01f) Wordmark(20) }
+            Tab.entries.filter { it != Tab.SETTINGS }.forEach { t ->
+                RailItem(t.icon, t.label, selected = tab == t, open = open, modifier = Modifier.focusRequester(reqs.getValue(t))) { go(t) }
+            }
+            Spacer(Modifier.height(14.dp))
+            RailItem(Icons.Outlined.NightsStay, "Tonight?", selected = false, open = open) { vm.tonight.value = true }
+            Spacer(Modifier.weight(1f))
+            if (tab.isBrowse) RailItem(Icons.Outlined.AutoAwesome, "Taste · ${mode.label}", selected = false, open = open, dim = true) {
+                setMode(Mode.entries[(mode.ordinal + 1) % Mode.entries.size])
+            }
+            RailItem(Tab.SETTINGS.icon, Tab.SETTINGS.label, selected = tab == Tab.SETTINGS, open = open, dim = true, modifier = Modifier.focusRequester(reqs.getValue(Tab.SETTINGS))) { go(Tab.SETTINGS) }
+            val status = when {
+                syncing != null -> "Updating · ${syncing.first}%"
+                error != null -> "Update failed · retry"
+                else -> "Refresh"
+            }
+            RailItem(Icons.Outlined.Refresh, status, selected = false, open = open, dim = true) { if (syncing == null) vm.refresh() }
+        }
+    }
+}
+
+@Composable
+private fun RailItem(icon: ImageVector, label: String, selected: Boolean, open: Boolean, modifier: Modifier = Modifier, dim: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(44.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) Color.White.copy(alpha = if (open) 0.10f else 0.14f) else Color.Transparent,
+            contentColor = when { selected -> K.Text; dim -> K.Text3; else -> K.Text2 },
+            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.fillMaxSize().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                Image(icon, label, Modifier.size(if (dim) 19.dp else 22.dp), colorFilter = ColorFilter.tint(LocalContentColor.current))
+            }
+            if (open) {
+                Spacer(Modifier.width(16.dp))
+                Text(label, maxLines = 1, softWrap = false, style = K.t(if (dim) 13.sp else 16.sp, if (selected) FontWeight.SemiBold else FontWeight.Medium, LocalContentColor.current))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, kind: Kind, active: Boolean, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+    val ver by vm.ratingsVersion.collectAsState()
+    val rows by produceState<List<Row>?>(null, c, ver, mode, kind) {
+        value = withContext(Dispatchers.Default) {
+            val r = ArrayList<Row>()
+            if (kind == Kind.ALL) {
+                // For You: personal rows only
+                val rec = vm.taste.recommendations(c, limit = 140, mode = mode)
+                r += Row("Series for you", rec.filter { it.isShow }.take(30).sortedWith(rtOrder))
+                r += Row("Films for you", rec.filter { !it.isShow }.take(30).sortedWith(rtOrder))
+                r += vm.taste.genreBest(c, Kind.ALL, 4)
+            } else {
+                // Series / Films: catalog rows; the personal rows from For You are not repeated here
+                r += c.homeRows(kind).map { row -> Row(row.title, row.items.filter { !vm.taste.isHidden(it) }) }
+                r += vm.taste.genreBest(c, kind, 5)
+                r += vm.taste.collections(c, kind)
+            }
+            val ofKind = { t: Title -> kind == Kind.ALL || (kind == Kind.SHOW) == t.isShow }
+            val cont = if (kind == Kind.ALL) vm.taste.continueRow(c) else emptyList()
+            val mine = if (kind == Kind.ALL) vm.taste.myList(c) else emptyList()
+            val done = if (kind == Kind.ALL) vm.taste.watchedList(c).take(40) else emptyList()
+            listOfNotNull(
+                cont.takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it) },
+                mine.takeIf { it.isNotEmpty() }?.let { Row("My list", it) },
+            ) + r.filter { it.items.size >= 4 }.distinctBy { it.title } +
+                listOfNotNull(done.takeIf { it.isNotEmpty() }?.let { Row("Marked as watched", it) })
+        }
+    }
+    val firstCard = remember { FocusRequester() }
+    var didFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(rows) {
+        val r = rows ?: return@LaunchedEffect
+        if (!didFocus) { r.firstOrNull()?.items?.firstOrNull()?.let(onFocus); delay(60); runCatching { firstCard.requestFocus() }; didFocus = true }
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    BackHandler(enabled = active && listState.firstVisibleItemIndex > 0) {
+        scope.launch { listState.scrollToItem(0); delay(30); runCatching { firstCard.requestFocus() } }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().height(200.dp).padding(start = 24.dp, top = 4.dp)) {
+            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false)
+        }
+        val list = rows
+        if (list == null) {
+            Spacer(Modifier.height(1.dp))
+        } else if (list.isEmpty()) {
+            EmptyNote(c, Modifier.padding(start = 24.dp, top = 24.dp))
+        } else {
+            val rowSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+            // Scroll so the focused poster sits at the top of the list together with its row title
+            val headPx = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.toPx() }
+            val topAlign = remember(headPx) {
+                object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - headPx
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides topAlign) {
+            LazyColumn(
+                modifier = Modifier.topFade(12.dp),
+                state = listState,
+                contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                itemsIndexed(list, key = { _, r -> r.title }) { ri, row ->
+                    Column {
+                        Text(
+                            row.title.substringBefore("  ·  "), style = K.t(18.sp, FontWeight.SemiBold, K.Text, ls = (-0.2).sp),
+                            modifier = Modifier.padding(start = 24.dp, bottom = 12.dp),
+                        )
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
+                        LazyRow(
+                            modifier = Modifier.focusRestorer(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(start = 24.dp, end = 48.dp),
+                        ) {
+                            if (row.title == CONTINUE) itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
+                                WatchingCard(
+                                    t, vm.taste.lastNote(c, t), onFocus,
+                                    Modifier.width(400.dp).height(132.dp).then(if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier),
+                                ) { open(t) }
+                            } else itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
+                                PosterCard(
+                                    t, vm.taste.rating(t),
+                                    modifier = if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier,
+                                    onFocus = onFocus,
+                                ) { open(t) }
+                            }
+                        }
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+/** Shown when the filters (or an empty catalog) leave nothing to display. */
+@Composable
+private fun EmptyNote(c: Catalog, modifier: Modifier = Modifier, lead: String = "Nothing to show.") {
+    val why = when {
+        c.raw.isEmpty() -> "The catalog is empty. Try Refresh from the menu."
+        c.titles.isEmpty() -> "Your settings hide every title. Review services, hidden genres, countries and language in Settings."
+        else -> "Try loosening a filter."
+    }
+    Column(modifier.width(520.dp)) {
+        Text(lead, style = K.t(18.sp, FontWeight.SemiBold, K.Text2))
+        Spacer(Modifier.height(6.dp))
+        Text(why, style = K.t(14.sp, color = K.Text3, lh = 20.sp))
+    }
+}
+
+// ======================================================================
+//  Explore
+// ======================================================================
+
+private data class Choice(val label: String, val apply: (Filters) -> Filters, val isOn: (Filters) -> Boolean)
+
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+    var f by remember { mutableStateOf(Filters()) }
+    var dialog by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
+    val ver by vm.ratingsVersion.collectAsState()
+    val results by produceState<List<Title>?>(null, c, f, ver) {
+        value = withContext(Dispatchers.Default) { c.apply(f).filter { !vm.taste.isHidden(it) } }
+    }
+
+    val groups: List<Pair<String, List<Choice>>> = remember(c) {
+        listOf(
+            "Service" to (listOf(Choice("All services", { it.copy(platform = null) }, { it.platform == null })) +
+                c.providers.map { p -> Choice(p.label, { it.copy(platform = p) }, { it.platform == p }) }),
+            "Type" to Kind.entries.map { k -> Choice(k.label, { it.copy(kind = k) }, { it.kind == k }) },
+            "Genre" to (listOf(Choice("All genres", { it.copy(genre = null) }, { it.genre == null })) +
+                c.genres.map { g -> Choice(g, { it.copy(genre = g) }, { it.genre == g }) }),
+            "Released" to listOf(
+                Choice("Any year", { it.copy(minYear = null, maxYear = null) }, { it.minYear == null && it.maxYear == null }),
+                Choice("2024 and later", { it.copy(minYear = 2024, maxYear = null) }, { it.minYear == 2024 }),
+                Choice("2020 and later", { it.copy(minYear = 2020, maxYear = null) }, { it.minYear == 2020 }),
+                Choice("2010s", { it.copy(minYear = 2010, maxYear = 2019) }, { it.minYear == 2010 }),
+                Choice("2000s", { it.copy(minYear = 2000, maxYear = 2009) }, { it.minYear == 2000 }),
+                Choice("1990s", { it.copy(minYear = 1990, maxYear = 1999) }, { it.minYear == 1990 }),
+                Choice("Before 1990", { it.copy(minYear = null, maxYear = 1989) }, { it.maxYear == 1989 }),
+            ),
+            "IMDb" to listOf(null, 6.0, 7.0, 7.5, 8.0, 8.5).map { v ->
+                Choice(if (v == null) "Any" else "$v and up", { it.copy(minImdb = v) }, { it.minImdb == v })
+            },
+            "Rotten Tomatoes" to listOf(null, 60, 75, 85, 90, 95).map { v ->
+                Choice(if (v == null) "Any" else "$v% and up", { it.copy(minRt = v) }, { it.minRt == v })
+            },
+            "Length" to listOf(
+                Choice("Any length", { it.copy(minRuntime = null, maxRuntime = null) }, { it.minRuntime == null && it.maxRuntime == null }),
+                Choice("Under 30 min", { it.copy(minRuntime = null, maxRuntime = 30) }, { it.maxRuntime == 30 }),
+                Choice("Under 90 min", { it.copy(minRuntime = null, maxRuntime = 90) }, { it.maxRuntime == 90 }),
+                Choice("90 – 120 min", { it.copy(minRuntime = 90, maxRuntime = 120) }, { it.minRuntime == 90 }),
+                Choice("Over 2 hours", { it.copy(minRuntime = 121, maxRuntime = null) }, { it.minRuntime == 121 }),
+            ),
+            "Series length" to listOf(
+                Choice("Any", { it.copy(minTotal = null, maxTotal = null) }, { it.minTotal == null && it.maxTotal == null }),
+                Choice("One evening (under 5h)", { it.copy(minTotal = null, maxTotal = 300) }, { it.maxTotal == 300 }),
+                Choice("A weekend (5 – 15h)", { it.copy(minTotal = 301, maxTotal = 900) }, { it.minTotal == 301 }),
+                Choice("Long haul (over 15h)", { it.copy(minTotal = 901, maxTotal = null) }, { it.minTotal == 901 }),
+            ),
+            "Country" to (listOf(Choice("Any country", { it.copy(country = null) }, { it.country == null })) +
+                c.countries.map { k -> Choice(countryName(k), { it.copy(country = k) }, { it.country == k }) }),
+            "Sort by" to Sort.entries.map { s -> Choice(s.label, { it.copy(sort = s) }, { it.sort == s }) },
+        )
+    }
+
+    Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
+        val gridGroup = remember { FocusRequester() }
+        Column(Modifier.width(250.dp).fillMaxHeight().padding(start = 36.dp, end = 12.dp).verticalScroll(rememberScrollState())) {
+            groups.forEach { (name, choices) ->
+                val current = choices.firstOrNull { it.isOn(f) }?.label ?: choices.first().label
+                val active = choices.firstOrNull()?.isOn(f) == false
+                FilterRow(name, current, active, Modifier.focusProperties { right = gridGroup }) { dialog = name to choices }
+            }
+            Spacer(Modifier.height(6.dp))
+            Pill("Reset filters", size = 13) { f = Filters() }
+            Spacer(Modifier.height(40.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.height(150.dp).padding(start = 8.dp)) { HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true) }
+            Text(
+                results?.let { NumberFormat.getIntegerInstance(Locale.US).format(it.size) + " titles" } ?: "…",
+                style = K.t(13.sp, color = K.Text3), modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
+            )
+            val list = results ?: emptyList()
+            if (results?.isEmpty() == true) EmptyNote(c, Modifier.padding(start = 8.dp, top = 8.dp), "Nothing matches these filters.")
+            val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+            val gridAlign = remember(gap) {
+                object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - gap
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides gridAlign) {
+            LazyVerticalGrid(
+                columns = GridCells.FixedSize(CARD_W),
+                modifier = Modifier.focusRequester(gridGroup).focusRestorer().topFade(16.dp),
+                contentPadding = PaddingValues(start = 8.dp, end = 44.dp, bottom = 60.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                itemsIndexed(list, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t), onFocus = onFocus) { open(t) } }
+            }
+            }
+        }
+    }
+
+    dialog?.let { (name, choices) ->
+        Dialog(onDismissRequest = { dialog = null }) {
+            Column(Modifier.width(380.dp).clip(RoundedCornerShape(16.dp)).background(K.Surface).border(1.dp, K.Line, RoundedCornerShape(16.dp)).padding(vertical = 18.dp)) {
+                Text(name, style = K.t(20.sp, FontWeight.SemiBold), modifier = Modifier.padding(start = 24.dp, bottom = 10.dp))
+                val sel = remember { FocusRequester() }
+                LazyColumn(Modifier.height(400.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    items(choices, key = { it.label }) { ch ->
+                        val on = ch.isOn(f)
+                        Surface(
+                            onClick = { f = ch.apply(f); dialog = null },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).then(if (on) Modifier.focusRequester(sel) else Modifier),
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = Color.Transparent, contentColor = if (on) K.Text else K.Text2,
+                                focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+                            ),
+                        ) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(ch.label, style = K.t(15.sp, if (on) FontWeight.SemiBold else FontWeight.Normal, LocalContentColor.current), modifier = Modifier.weight(1f))
+                                if (on) Box(Modifier.size(7.dp).clip(CircleShape).background(LocalContentColor.current))
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(Unit) { delay(50); runCatching { sel.requestFocus() } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(name: String, value: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (active) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+            focusedContainerColor = K.Focus, contentColor = K.Text, focusedContentColor = Color.Black,
+        ),
+    ) {
+        val cc = LocalContentColor.current
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(name, style = K.t(11.sp, FontWeight.Medium, cc.copy(alpha = 0.6f)))
+            Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(14.sp, if (active) FontWeight.SemiBold else FontWeight.Normal, cc))
+        }
+    }
+}
+
+// ======================================================================
+//  Search
+// ======================================================================
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SearchTab(vm: AppVm, c: Catalog, open: (Title) -> Unit) {
+    var q by rememberSaveable { mutableStateOf("") }
+    val popular = remember(c) { c.titles.filter { !vm.taste.isHidden(it) }.sortedBy { it.popularity }.take(40) }
+    val searching = q.trim().length >= 2
+    val results by produceState(popular, c, q) {
+        if (!searching) { value = popular; return@produceState }
+        delay(200)
+        value = withContext(Dispatchers.Default) { c.search(q) }
+    }
+    val resultsGroup = remember { FocusRequester() }
+    Column(Modifier.padding(start = 48.dp, top = 18.dp)) {
+        BasicTextField(
+            value = q, onValueChange = { q = it }, singleLine = true,
+            textStyle = K.t(22.sp, FontWeight.Medium),
+            cursorBrush = SolidColor(K.Focus),
+            modifier = Modifier
+                .onPreviewKeyEvent { e ->
+                    // The text field swallows the down key: move focus to the results manually
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                        e.key == androidx.compose.ui.input.key.Key.DirectionDown && results.isNotEmpty()
+                    ) { runCatching { resultsGroup.requestFocus() }; true } else false
+                }
+                .width(620.dp).clip(RoundedCornerShape(14.dp)).background(K.Surface)
+                .border(1.dp, K.Line, RoundedCornerShape(14.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
+            decorationBox = { inner ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(Icons.Outlined.Search, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(K.Text3))
+                    Spacer(Modifier.width(14.dp))
+                    Box { if (q.isEmpty()) Text("Titles, actors, directors", style = K.t(22.sp, color = K.Text3)); inner() }
+                }
+            },
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            when { !searching && results.isEmpty() -> "Nothing to show"; !searching -> "Popular right now"; results.isEmpty() -> "No matches"; else -> "${results.size} results" },
+            style = K.t(18.sp, FontWeight.SemiBold, if (searching && results.isEmpty()) K.Text3 else K.Text, ls = (-0.2).sp),
+        )
+        LazyVerticalGrid(
+            columns = GridCells.FixedSize(CARD_W),
+            modifier = Modifier.focusRequester(resultsGroup).focusRestorer().topFade(16.dp),
+            contentPadding = PaddingValues(end = 44.dp, bottom = 60.dp, top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            itemsIndexed(results, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t)) { open(t) } }
+        }
+    }
+}
+
+// ======================================================================
+//  Detail
+// ======================================================================
+
+@Composable
+private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open: (Title) -> Unit) {
+    val ctx = LocalContext.current
+    val ver by vm.ratingsVersion.collectAsState()
+    val my = remember(ver, t.id) { vm.taste.rating(t) }
+    val primary = remember { FocusRequester() }
+    LaunchedEffect(t.id) { delay(60); runCatching { primary.requestFocus() } }
+
+    val scroll = rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val yt = c.yt[t.id]
+    val ep = remember(ver, t.id) { vm.taste.episode(t) }
+    // Releasing the OK press that opened the detail must not count as a click on the newly focused button
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(t.id) { delay(500); armed = true }
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(t, heightFraction = 1f)
+        Column(
+            Modifier.fillMaxHeight().fillMaxWidth().topFade(28.dp).verticalScroll(scroll).padding(start = 56.dp, top = 22.dp, bottom = 32.dp),
+        ) {
+            Pill("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, size = 13, modifier = Modifier.offset(x = (-14).dp)) { if (armed) back() }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { t.platforms.forEach { PlatformTag(it) } }
+            Spacer(Modifier.height(14.dp))
+            Text(t.title, style = K.t(42.sp, FontWeight.Bold, lh = 46.sp, ls = (-0.8).sp))
+            if (t.originalTitle != null && t.originalTitle != t.title) {
+                Spacer(Modifier.height(4.dp)); Text(t.originalTitle, style = K.t(15.sp, color = K.Text3))
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(metaLine(t, total = true), style = K.t(14.sp, FontWeight.Medium, K.Text2))
+            Spacer(Modifier.height(6.dp))
+            Text(t.genres.take(4).joinToString("  ·  "), maxLines = 1, style = K.t(14.sp, color = K.Text3), modifier = Modifier.width(560.dp))
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Scores(t, big = true)
+                if (vm.taste.inNetflixHistory(t)) { Spacer(Modifier.width(18.dp)); Text("In your Netflix history", style = K.t(13.sp, FontWeight.Medium, K.Text3)) }
+            }
+            Spacer(Modifier.height(26.dp))
+            Row(
+                Modifier.onFocusChanged { if (it.hasFocus) scope.launch { delay(90); scroll.animateScrollTo(0) } },
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (yt != null) {
+                    Surface(
+                        onClick = { if (armed) { vm.ytEpisode(t, ep); Launcher.youtubeEpisode(ctx, yt, ep) } },
+                        modifier = Modifier.focusRequester(primary),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = Color.White.copy(alpha = 0.92f), contentColor = Color.Black,
+                            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+                        ),
+                    ) {
+                        Row(Modifier.padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(Providers.YOUTUBE.color))
+                            Spacer(Modifier.width(10.dp))
+                            Text(if (ep <= 1) "Start · Episode 1" else "Continue · Episode $ep", style = K.t(16.sp, FontWeight.SemiBold, LocalContentColor.current))
+                        }
+                    }
+                }
+                if (yt == null) t.offers.forEachIndexed { i, o ->
+                    Surface(
+                        onClick = { if (armed) { vm.opened(t); Launcher.open(ctx, t, o) } },
+                        modifier = if (i == 0) Modifier.focusRequester(primary) else Modifier,
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = if (i == 0) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.12f),
+                            contentColor = if (i == 0) Color.Black else K.Text,
+                            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+                        ),
+                    ) {
+                        Row(Modifier.padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(o.platform.color))
+                            Spacer(Modifier.width(10.dp))
+                            Text("Open in ${o.platform.label}", style = K.t(16.sp, FontWeight.SemiBold, LocalContentColor.current))
+                        }
+                    }
+                }
+                Surface(
+                    onClick = { if (armed) yt?.trailer?.let { Launcher.youtubeVideo(ctx, it) } ?: run { if (armed) Launcher.trailer(ctx, t) } },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = Color.White.copy(alpha = 0.12f), contentColor = K.Text,
+                        focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+                    ),
+                ) {
+                    Row(Modifier.padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.size(10.dp)) {
+                            drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(0f, 0f); lineTo(size.width, size.height / 2); lineTo(0f, size.height); close() }, color = Color(0xFFFF3B30))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text("Trailer", style = K.t(16.sp, FontWeight.SemiBold, LocalContentColor.current))
+                    }
+                }
+            }
+            val watchedNow = remember(ver, t.id) { vm.taste.isFinished(t) }
+            val watchingNow = remember(ver, t.id) { vm.taste.isWatching(c, t) }
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val listed = remember(ver, t.id) { vm.taste.isListed(t) }
+                if (!watchedNow) MarkChip(if (listed) "In my list" else "+ My list", listed) { if (armed) vm.setListed(t, !listed) }
+                MarkChip("Watched", watchedNow) { if (armed) vm.setWatched(t, !watchedNow) }
+                if (t.isShow) MarkChip("Watching", watchingNow) { if (armed) vm.setWatching(t, !watchingNow) }
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(K.Line))
+                MarkChip("Loved it", my == 2) { if (armed) vm.rate(t, if (my == 2) null else 2) }
+                MarkChip("Liked it", my == 1) { if (armed) vm.rate(t, if (my == 1) null else 1) }
+                MarkChip("Not for me", my == -1) { if (armed) vm.rate(t, if (my == -1) null else -1) }
+            }
+            if (watchingNow) vm.taste.lastNote(c, t)?.let {
+                Spacer(Modifier.height(12.dp))
+                Text("Last watched  ·  $it", maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(14.sp, FontWeight.Medium, K.Text2), modifier = Modifier.widthIn(max = 640.dp))
+            }
+            Spacer(Modifier.height(30.dp))
+            t.description?.let { Text(it, style = K.t(16.sp, color = K.Text2, lh = 25.sp), modifier = Modifier.width(500.dp)) }
+            Spacer(Modifier.height(20.dp))
+            if (t.cast.isNotEmpty()) CreditLine("Starring", t.cast.distinct().take(4).joinToString(", "))
+            if (t.directors.isNotEmpty()) CreditLine(if (t.directors.size > 1) "Directors" else "Director", t.directors.joinToString(", "))
+            t.lastAdded?.takeIf { d -> (d.take(4).toIntOrNull() ?: 0) >= (t.year ?: 0) }?.let { CreditLine("Added", it) }
+            if (yt != null) {
+                Spacer(Modifier.height(30.dp))
+                Text("Episodes  ·  ${yt.episodeCount}", style = K.t(16.sp, FontWeight.SemiBold))
+                Spacer(Modifier.height(12.dp))
+                val epState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (ep - 3).coerceAtLeast(0))
+                LazyRow(state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 40.dp)) {
+                    items((1..yt.episodeCount).toList(), key = { it }) { n ->
+                        val done = n < ep
+                        Surface(
+                            onClick = { vm.ytEpisode(t, n); Launcher.youtubeEpisode(ctx, yt, n) },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = if (n == ep) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                                contentColor = if (done) K.Text3 else K.Text,
+                                focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+                            ),
+                        ) {
+                            Text("$n", style = K.t(16.sp, FontWeight.SemiBold, LocalContentColor.current),
+                                modifier = Modifier.width(56.dp).padding(vertical = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+            }
+            val similar by produceState(emptyList<Title>(), t.id) { value = withContext(Dispatchers.Default) { vm.taste.moreLike(c, t) } }
+            if (similar.isNotEmpty()) {
+                Spacer(Modifier.height(30.dp))
+                Text("More like this", style = K.t(16.sp, FontWeight.SemiBold))
+                Spacer(Modifier.height(12.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(end = 40.dp)) {
+                    items(similar, key = { it.id }) { s -> PosterCard(s, vm.taste.rating(s)) { open(s) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditLine(label: String, value: String) {
+    Row(Modifier.padding(vertical = 3.dp)) {
+        Text(label, style = K.t(13.sp, FontWeight.Medium, K.Text3), modifier = Modifier.width(84.dp))
+        Text(value, style = K.t(13.sp, color = K.Text2), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(480.dp))
+    }
+}
+
+@Composable
+private fun RateButton(icon: ImageVector, double: Boolean, on: Boolean, label: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(contentAlignment = Alignment.TopCenter) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused },
+            shape = ClickableSurfaceDefaults.shape(CircleShape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+            border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), shape = CircleShape)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = if (on) K.Focus else Color.Black.copy(alpha = 0.35f), contentColor = if (on) Color.Black else K.Text,
+                focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+            ),
+        ) {
+            val tint = ColorFilter.tint(LocalContentColor.current)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (double) {
+                    Image(icon, null, Modifier.size(17.dp).offset(x = (-4).dp, y = 2.dp), colorFilter = tint)
+                    Image(icon, null, Modifier.size(17.dp).offset(x = 5.dp, y = (-3).dp), colorFilter = tint)
+                } else Image(icon, null, Modifier.size(20.dp), colorFilter = tint)
+            }
+        }
+        if (focused) Text(label, style = K.t(12.sp, FontWeight.Medium, K.Text2), modifier = Modifier.offset(y = 56.dp), maxLines = 1)
+    }
+}
+
+/** Content fades softly into the background at the list's top edge; a half-visible row is hidden. */
+private fun Modifier.topFade(h: androidx.compose.ui.unit.Dp) = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = h.toPx()),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            size = androidx.compose.ui.geometry.Size(size.width, h.toPx()),
+        )
+    }
+
+
+/** On returning to a title opened from the catalog: did you watch it? The answer updates taste and lists. */
+@Composable
+private fun WatchedQuestion(vm: AppVm, t: Title) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(t.id) { delay(150); runCatching { first.requestFocus() } }
+    BackHandler { vm.answer(t, finished = false, still = true, r = null) }
+    val yt = vm.catalog.collectAsState().value?.yt?.get(t.id)
+    val ep = remember(t.id) { vm.taste.episode(t) }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(RoundedCornerShape(20.dp)).background(K.Surface).padding(28.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(t.poster).size(272, 408).build(),
+                contentDescription = t.title, contentScale = ContentScale.Crop,
+                modifier = Modifier.width(150.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
+            )
+            Column(Modifier.width(420.dp)) {
+                Text(if (yt != null) "Episode $ep" else if (t.isShow) "Did you finish it?" else "Did you watch it?", style = K.t(15.sp, color = K.Text2))
+                Spacer(Modifier.height(6.dp))
+                Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(28.sp, FontWeight.Bold))
+                Spacer(Modifier.height(22.dp))
+                if (yt != null) {
+                    if (ep < yt.episodeCount) AnswerButton("Finished episode $ep · next is ${ep + 1}", Modifier.focusRequester(first)) { vm.ytAnswer(t, ep + 1) }
+                    AnswerButton("Still on episode $ep", if (ep >= yt.episodeCount) Modifier.focusRequester(first) else Modifier) { vm.ytAnswer(t, null) }
+                    AnswerButton("Finished the series · loved it") { vm.answer(t, finished = true, still = false, r = 2) }
+                    AnswerButton("Stopped · not for me") { vm.answer(t, finished = true, still = false, r = -1) }
+                    return@Column
+                }
+                val opts = listOf(
+                    Triple("Finished · loved it", true, 2),
+                    Triple("Finished · liked it", true, 1),
+                    Triple("Finished · not for me", true, -1),
+                )
+                opts.forEachIndexed { i, (label, _, r) ->
+                    AnswerButton(label, if (i == 0) Modifier.focusRequester(first) else Modifier) { vm.answer(t, finished = true, still = false, r = r) }
+                }
+                if (t.isShow) AnswerButton("Still watching") { vm.answer(t, finished = false, still = true, r = null) }
+                AnswerButton("Didn't watch") { vm.answer(t, finished = false, still = false, r = null) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnswerButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.08f), contentColor = K.Text,
+            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+        ),
+    ) {
+        Text(label, style = K.t(16.sp, FontWeight.SemiBold, LocalContentColor.current), modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+    }
+}
+
+
+@Composable
+private fun SmallAction(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.08f), contentColor = K.Text2,
+            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+        ),
+    ) { Text(label, style = K.t(13.sp, FontWeight.SemiBold, LocalContentColor.current), modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) }
+}
+
+@Composable
+private fun WatchingCard(t: Title, note: String?, onFocus: (Title) -> Unit, size: Modifier = Modifier.fillMaxWidth().height(150.dp), onClick: () -> Unit) {
+    val quick = LocalQuick.current
+    Surface(
+        onClick = onClick,
+        onLongClick = { quick(t) },
+        modifier = size.onFocusChanged { if (it.isFocused) onFocus(t) },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.05f), contentColor = K.Text,
+            focusedContainerColor = Color.White.copy(alpha = 0.14f), focusedContentColor = K.Text,
+        ),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(elevationColor = Color.Black.copy(alpha = 0.8f), elevation = 14.dp)),
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f)) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(480, 270).build(),
+                    contentDescription = t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(Modifier.fillMaxHeight().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.Center) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { t.platforms.take(2).forEach { PlatformTag(it) } }
+                Spacer(Modifier.height(6.dp))
+                Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(19.sp, FontWeight.Bold, lh = 23.sp))
+                if (note != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(note, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(14.sp, color = K.Text2, lh = 19.sp))
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun MarkChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (on) 0f else 0.28f)), shape = RoundedCornerShape(50)),
+        ),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (on) Color.White.copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.3f),
+            contentColor = if (on) Color.Black else K.Text,
+            focusedContainerColor = K.Focus, focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (on) {
+                Canvas(Modifier.size(11.dp)) {
+                    val p = androidx.compose.ui.graphics.Path().apply { moveTo(0f, size.height * 0.55f); lineTo(size.width * 0.38f, size.height * 0.9f); lineTo(size.width, size.height * 0.12f) }
+                    drawPath(p, color = Color.Black, style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.18f))
+                }
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(label, style = K.t(14.sp, FontWeight.SemiBold, LocalContentColor.current))
+        }
+    }
+}
+
+/** Long-press on a card: watched / watching / liked / not for me. */
+@Composable
+private fun QuickMenu(vm: AppVm, t: Title) {
+    val ver by vm.ratingsVersion.collectAsState()
+    val c = vm.catalog.collectAsState().value ?: return
+    val my = remember(ver, t.id) { vm.taste.rating(t) }
+    val watched = remember(ver, t.id) { vm.taste.isFinished(t) }
+    val watching = remember(ver, t.id) { vm.taste.isWatching(c, t) }
+    val first = remember { FocusRequester() }
+    val close = { vm.quick.value = null }
+    BackHandler { close() }
+    LaunchedEffect(t.id) { delay(80); runCatching { first.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
+        Row(Modifier.clip(RoundedCornerShape(20.dp)).background(K.Surface).padding(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(t.poster).size(272, 408).build(),
+                contentDescription = t.title, contentScale = ContentScale.Crop,
+                modifier = Modifier.width(132.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
+            )
+            Spacer(Modifier.width(28.dp))
+            Column(Modifier.width(300.dp)) {
+                Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(22.sp, FontWeight.Bold))
+                Spacer(Modifier.height(12.dp))
+                AnswerButton(if (watched) "✓  Watched" else "Watched", Modifier.focusRequester(first)) { vm.setWatched(t, !watched); close() }
+                if (t.isShow) AnswerButton(if (watching) "✓  Watching" else "Watching") { vm.setWatching(t, !watching); close() }
+                val listed = remember(ver, t.id) { vm.taste.isListed(t) }
+                if (!watched) AnswerButton(if (listed) "✓  In my list" else "Add to my list") { vm.setListed(t, !listed); close() }
+                AnswerButton(if (my == 2) "✓  Loved it" else "Loved it") { vm.rate(t, if (my == 2) null else 2); close() }
+                AnswerButton(if (my == -1) "✓  Not for me" else "Not for me") { vm.rate(t, if (my == -1) null else -1); close() }
+            }
+        }
+    }
+}
+
+/** "Tonight?": pick a mood and length to get the 3 best-fitting movies; Shuffle shows the next three. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -> Unit) {
+    var mood by rememberSaveable { mutableStateOf(Mood.EDGE) }
+    var len by rememberSaveable { mutableStateOf(0) } // 0 any, 1 ≤105, 2 ≤135
+    var page by rememberSaveable { mutableStateOf(0) }
+    val ver by vm.ratingsVersion.collectAsState()
+    val pool by produceState<List<Title>?>(null, mood, len, ver) {
+        value = withContext(Dispatchers.Default) {
+            vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null })
+        }
+    }
+    val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(3, p.size)).map { p[(page * 3 + it) % p.size] } } ?: emptyList()
+    val first = remember { FocusRequester() }
+    BackHandler(enabled = active) { vm.tonight.value = false }
+    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(K.Bg)) {
+        Backdrop(picks.firstOrNull(), heightFraction = 1f, dim = 0.55f)
+        Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 26.dp)) {
+            Pill("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, size = 13, modifier = Modifier.offset(x = (-14).dp)) { vm.tonight.value = false }
+            Spacer(Modifier.height(8.dp))
+            Text("What are we watching tonight?", style = K.t(26.sp, FontWeight.Bold, ls = (-0.5).sp))
+            Spacer(Modifier.height(2.dp))
+            Text("A film, picked for your taste. Choose a mood.", style = K.t(14.sp, color = K.Text2))
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Mood.entries.forEachIndexed { i, m ->
+                    Pill(m.label, selected = mood == m, size = 13, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier) { mood = m; page = 0 }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Any length", "Under 1h 45m", "Under 2h 15m").forEachIndexed { i, l -> Pill(l, selected = len == i, size = 13) { len = i; page = 0 } }
+                Spacer(Modifier.width(18.dp))
+                if ((pool?.size ?: 0) > 3) Pill("Shuffle", size = 13) { page++ }
+            }
+            Spacer(Modifier.height(16.dp))
+            when {
+                pool == null -> Text("Picking…", style = K.t(15.sp, color = K.Text3))
+                picks.isEmpty() -> Text("Nothing fits this mood and length. Try another.", style = K.t(15.sp, color = K.Text2))
+                else -> Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    picks.forEach { t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f)) { open(t) } } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
+    val quick = LocalQuick.current
+    Surface(
+        onClick = onClick, onLongClick = { quick(t) }, modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Black.copy(alpha = 0.35f), contentColor = K.Text,
+            focusedContainerColor = Color.White.copy(alpha = 0.16f), focusedContentColor = K.Text,
+        ),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(elevationColor = Color.Black.copy(alpha = 0.8f), elevation = 16.dp)),
+    ) {
+        Column {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(640, 360).build(),
+                contentDescription = t.title, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(2.1f),
+            )
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { t.platforms.take(2).forEach { PlatformTag(it) } }
+                Spacer(Modifier.height(4.dp))
+                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(18.sp, FontWeight.Bold))
+                Spacer(Modifier.height(2.dp))
+                Text(metaLine(t), maxLines = 1, style = K.t(12.sp, color = K.Text2))
+                Spacer(Modifier.height(6.dp))
+                Scores(t)
+                Spacer(Modifier.height(6.dp))
+                Text(t.description ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(13.sp, color = K.Text2, lh = 19.sp))
+            }
+        }
+    }
+}

@@ -1,0 +1,154 @@
+# Cue
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: Android TV](https://img.shields.io/badge/platform-Android%20TV-3ddc84)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)
+
+Cue is an Android TV app that answers "what should we watch tonight?". It builds one browsable catalog of what is available on the streaming services of a single country (**Netflix, Prime Video, HBO Max, Apple TV+, Disney+** and local services, plus optional curated YouTube series), shows **IMDb and Rotten Tomatoes critic scores** on every title, recommends titles based on your taste, and opens the title straight in the streaming app through a deep link.
+
+Built with Kotlin and Jetpack Compose for TV. Nothing is bundled: all catalog data is fetched at runtime.
+
+## Features
+
+- Unified catalog of the streaming services you pick (Netflix, Prime Video, HBO Max, Apple TV+, Disney+, Hulu and local services per country) for one country
+- IMDb and Rotten Tomatoes scores on posters and detail pages, with a Rotten Tomatoes-first default ranking
+- "For You" rows driven by an optional taste profile and your in-app ratings
+- "More like this" on every title (IMDb and JustWatch similarity), "Best in <genre>" rows ordered by your taste, and genre collections
+- Hold OK on any poster for quick marks (watched, watching, my list, loved it, not for me)
+- "Tonight": pick a mood and a length, get three fitting movies
+- Explore with filters (platform, genre, country, year, runtime, minimum IMDb and Rotten Tomatoes score) and search by title, cast or director
+- Continue watching, My list, "Not for me" and watched marks
+- In-app Settings: country, services, metadata language, original-language filter, hidden genres and countries
+- Deep links into the streaming apps (Netflix, Prime Video, HBO Max, Apple TV and YouTube have dedicated handling)
+- Optional YouTube episode tracker that advances the current episode of curated YouTube series
+
+## How it works
+
+A background sync pulls the catalog, normalises it and writes `catalog.json` to the app's private storage. The UI reads that file; there is no server of our own. A taste model scores titles for personal rows. See [ARCHITECTURE.md](ARCHITECTURE.md) for files and data flow.
+
+## Data sources
+
+Catalog, availability and ratings are fetched at runtime from publicly reachable endpoints of JustWatch, IMDb, Apple TV and YouTube; Rotten Tomatoes scores reach the app through JustWatch. Original languages come from Wikidata's official query service (CC0 data). Cue is not affiliated with or endorsed by any of these services. Apart from Wikidata, the endpoints are unofficial and may change; use for personal, non-commercial purposes and respect each service's terms.
+
+## Build and install
+
+Requirements: JDK 17 and the Android SDK (set `sdk.dir` in `local.properties` or `ANDROID_HOME`).
+
+```sh
+./gradlew assembleDebug                          # debug build, default country (TR)
+./gradlew assembleRelease -Pcue.country=US       # release build for the US catalog
+adb connect <tv-ip>:5555                         # or use a USB/Wi-Fi debugging connection
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Release builds are signed with the debug key so they can be sideloaded. No keystore is included in this repository; add your own signing config if you distribute the app.
+
+## Configuration
+
+### Country and services
+
+Cue builds its catalog for one country and a set of streaming services. Both have build-time defaults and can be changed in the app (see [In-app settings](#in-app-settings)).
+
+| Build property | Meaning | Default |
+| --- | --- | --- |
+| `-Pcue.country=US` | ISO 3166-1 alpha-2 country, exposed as `BuildConfig.COUNTRY` | `TR` |
+| `-Pcue.providers=nfx,dnp,hlu` | Comma separated service codes (exposed as `BuildConfig.PROVIDERS`); empty means the country's default list | empty |
+
+```sh
+./gradlew assembleRelease -Pcue.country=US
+./gradlew assembleRelease -Pcue.country=US -Pcue.providers=nfx,dnp,hlu,pmp,atp
+```
+
+Selectable countries (those with an Apple TV storefront and language mapping in `Region.kt`): TR, US, GB, DE, FR, NL, ES, IT, CA, AU. Any other `cue.country` still works for the services JustWatch lists there; Apple TV+ then comes from JustWatch instead of Apple's own API.
+
+Default services per country (codes are JustWatch package short names; the registry is `Providers.kt`):
+
+| Country | Default services |
+| --- | --- |
+| TR | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Exxen `exn`, tabii `tab`, TV+ `ttp`, TOD `tdt` |
+| US | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Hulu `hlu`, Paramount+ `pmp`, Peacock `pct` |
+| GB | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Paramount+ `pmp`, BBC iPlayer `bbc`, ITVX `itv`, Channel 4 `al4`, Channel 5 `myf`, NOW `ntv` |
+| DE | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Paramount+ `pmp`, RTL+ `rps`, Joyn `jyn`, WOW `sko` |
+| FR | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Paramount+ `pmp`, Canal+ `cpd`, TF1+ `tf1`, M6+ `sxp` |
+| NL | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Videoland `vil`, NPO Start `npo`, Viaplay `vip`, SkyShowtime `sst` |
+| ES | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, SkyShowtime `sst`, Movistar Plus+ `mp9`, Filmin `fil`, Atres Player `atr` |
+| IT | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Paramount+ `pmp`, RaiPlay `rai`, Mediaset Infinity `msp`, TIMVISION `tvi`, NOW `ntv` |
+| CA | Netflix `nfx`, Prime Video `prv`, Apple TV `atp`, Disney+ `dnp`, Paramount+ `pmp`, Crave `crv` |
+| AU | Netflix `nfx`, Prime Video `prv`, HBO Max `mxx`, Apple TV `atp`, Disney+ `dnp`, Paramount+ `pmp`, Stan `stn`, Binge `bng` |
+
+More services are available per country in the in-app Services list (Crunchyroll, MUBI, Starz, MGM+, AMC+, BritBox, ARD, ZDF, Discovery+, Foxtel and others). Prime Video and Paramount+ are one service each in Cue even though JustWatch uses different package names per country (for example `amp` for Prime Video in the US, GB and DE).
+
+Notes:
+
+- Availability depends on JustWatch's data for the country. Cue only queries packages that JustWatch lists for the country at sync time and skips the rest; a service can appear or disappear there without any change in Cue.
+- Only some services have a known Android TV package id (Netflix, Prime Video, HBO Max, Apple TV, YouTube, Disney+, Hulu, Paramount+, Crunchyroll). The others open through their web link (JustWatch deep link first, then the title's web page), which Android TV hands to the installed app or a browser if one handles it; otherwise Cue tries the app's launcher.
+- Apple TV+ is read from Apple's own web API when the country has a known storefront (all selectable countries); otherwise it is fetched from JustWatch like the other services.
+
+### In-app settings
+
+Open **Settings** from the left menu (gear icon, above Refresh). Values are stored on the device (SharedPreferences `settings`); the build properties above are only the defaults.
+
+| Setting | Effect |
+| --- | --- |
+| Country | Switches the whole catalog to that country and refreshes it. Services reset to that country's defaults unless you chose some for it before. |
+| Services | Toggles each service available in the selected country. Turning one off hides it at once; turning on a service that is not in the current catalog triggers a refresh. |
+| Metadata language | Language of titles and descriptions (`en`, `tr`, `de`, `fr`, `es`, `it`, `nl`). Changing it refreshes the catalog. Genres stay in English. |
+| Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue uses Wikidata's original language (matched by IMDb id) and falls back to the main language of the production country. Titles with an unknown language are never filtered out. |
+| Hidden genres | Genres removed everywhere (rows, Explore, Search, recommendations, Tonight). Default: Kids & Family, Animation, Music & Musical. |
+| Hidden countries of origin | Production countries removed everywhere. Empty by default. |
+
+If the filters hide every title, the screens say so and point back to Settings.
+
+### Optional personal data
+
+Both files are optional. Without them Cue starts with an empty taste profile and no YouTube series. Put them in `app/src/main/assets/` before building; they are git-ignored.
+
+**`taste.json`** (JSON object, all keys optional)
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `watched` | array of strings | Titles already seen, hidden from lists. Names are normalised: lower case, letters and digits only (`"The Office"` becomes `"theoffice"`). |
+| `genres` | object, genre to weight | Genre preference. Weights `<= -1` hide a genre when browsing; weights `> -0.3` can appear as preferred genre rows, ordered by weight. Genre names are JustWatch's English names (for example `"Drama"`, `"Mystery & Thriller"`). |
+| `countries` | object, country code to weight | Country-of-origin preference, for example `{"KR": 1.0}`. |
+| `seeds` | object, JustWatch id to weight | Liked titles that feed "Because you liked X" and the similarity sync, for example `{"tm12345": 2.0}`. |
+| `ratings` | object, normalised title to integer | Your ratings: `-1` not for me, `1` liked, `2` loved. |
+| `finished` | array of strings | Normalised names of series you finished; they stay out of Continue watching. |
+
+**`youtube.json`** (array of curated YouTube series; see `youtube.example.json`)
+
+| Key | Meaning |
+| --- | --- |
+| `title` | Display title (required) |
+| `playlist` | YouTube playlist id with the episodes in order (required) |
+| `imdb` | IMDb id, used for the poster and year (optional) |
+| `year`, `seasons`, `description`, `genres`, `cast` | Metadata shown in the app (optional) |
+| `trailerFirst` | `true` if the first playlist video is a trailer rather than episode 1 |
+| `progress` | Episode number to start from if nothing is recorded yet |
+
+An optional `watching.json` (array of `{"title", "last", "date"}`) can seed the Continue watching row with an in-progress note and an ISO date.
+
+### YouTube episode tracker
+
+The tracker follows which episode of a curated YouTube series is playing. It needs notification-listener access, granted once over adb:
+
+```sh
+adb shell cmd notification allow_listener app.cue.tv/app.cue.tv.MediaWatch
+```
+
+It only reads YouTube's media session locally (title and playback position) to advance the current episode. Without this access everything else works; you just mark episodes yourself.
+
+## Privacy
+
+Cue has no analytics, no accounts and no telemetry. Nothing leaves the device except the catalog requests to the data sources above. Those requests carry title IDs (for example to look up similar titles for the ones you liked or open), never account or personal data. Ratings, watch history and taste data are stored locally in the app's private storage.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md). Release notes: [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)
+
+Made by Ahmet Mercan ([@amercans](https://github.com/amercans)).
+
+The bundled Inter font is licensed under the SIL Open Font License 1.1, see [licenses/Inter-OFL.txt](licenses/Inter-OFL.txt).

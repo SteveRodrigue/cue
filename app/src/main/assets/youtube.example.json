@@ -1,0 +1,15 @@
+[
+  {
+    "_comment": "EXAMPLE ONLY. Copy this file to youtube.json and replace the placeholder values with a real official playlist.",
+    "title": "Example Series",
+    "playlist": "PLxxxxxxxx",
+    "imdb": "tt0000000",
+    "year": 2020,
+    "seasons": 1,
+    "description": "Short description shown on the detail page.",
+    "genres": ["Drama"],
+    "cast": [],
+    "trailerFirst": false,
+    "progress": 0
+  }
+]

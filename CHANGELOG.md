@@ -1,0 +1,12 @@
+# Changelog
+
+## 1.0.0
+
+Initial release.
+
+- Catalog of the streaming services of a configurable country (`cue.country`) with per-country default service lists (`cue.providers` overrides them): Netflix, Prime Video, HBO Max, Apple TV+, Disney+, Hulu, Paramount+, Peacock and local services
+- In-app Settings: country, services, metadata language, original-language filter, hidden genres and hidden countries of origin
+- IMDb and Rotten Tomatoes scores, taste-based recommendations, "More like this", Explore filters and search
+- Deep links into the streaming apps, with a generic fallback (JustWatch link, web link, app launcher) for services without special handling
+- Optional curated YouTube series with an episode tracker
+- Optional `taste.json` and `youtube.json` assets

@@ -1,0 +1,2 @@
+-keep class app.cue.tv.SyncWorker { *; }
+-dontwarn org.slf4j.**
