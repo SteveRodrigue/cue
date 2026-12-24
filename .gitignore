@@ -22,3 +22,25 @@ keystore*
 app/src/main/assets/taste.json
 app/src/main/assets/youtube.json
 app/src/main/assets/watching.json
+
+# AI coding agents (local instructions, settings and session files)
+.claude/
+.claude.json
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+AGENTS.md
+AGENTS.override.md
+.agents/
+.codex/
+GEMINI.md
+.gemini/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.clinerules
+.roo/
+.aider*
+.github/copilot-instructions.md
