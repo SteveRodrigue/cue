@@ -576,7 +576,10 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
         if (list == null) {
             Spacer(Modifier.height(1.dp))
         } else if (list.isEmpty()) {
-            EmptyNote(c, Modifier.padding(start = 24.dp, top = 24.dp))
+            EmptyNote(
+                c, Modifier.padding(start = 24.dp, top = 24.dp),
+                hint = if (Settings.minImdb > 0.0) "Try lowering the minimum IMDb rating in Settings." else "Try loosening a filter.",
+            )
         } else {
             val rowSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
             // Scroll so the focused poster sits at the top of the list together with its row title
@@ -633,11 +636,11 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
 
 /** Shown when the filters (or an empty catalog) leave nothing to display. */
 @Composable
-private fun EmptyNote(c: Catalog, modifier: Modifier = Modifier, lead: String = "Nothing to show.") {
+private fun EmptyNote(c: Catalog, modifier: Modifier = Modifier, lead: String = "Nothing to show.", hint: String = "Try loosening a filter.") {
     val why = when {
         c.raw.isEmpty() -> "The catalog is empty. Try Refresh from the menu."
         c.titles.isEmpty() -> "Your settings hide every title. Review services, hidden genres, countries and language in Settings."
-        else -> "Try loosening a filter."
+        else -> hint
     }
     Column(modifier.width(520.dp)) {
         Text(lead, style = K.t(18.sp, FontWeight.SemiBold, K.Text2))

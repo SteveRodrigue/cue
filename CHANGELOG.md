@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Settings: a minimum IMDb rating for For You, Series, Films and Tonight, remembered between launches. Off by default; Explore and Search still show everything
+
 ## 1.0.0
 
 Initial release.
