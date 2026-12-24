@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +73,10 @@ internal class PaneRowSpec(
     val info: PaneInfo? = null,
     /** Extra space above the row, to set action rows apart from the options */
     val gapBefore: Boolean = false,
+    /** The page's main action: drawn as a button instead of an option row */
+    val button: Boolean = false,
+    /** Only for [button]: false draws it muted. It keeps focus, so the left pane can say what is missing */
+    val ready: Boolean = true,
     val onClick: () -> Unit,
 )
 
@@ -154,9 +159,32 @@ internal fun PaneList(rows: List<PaneRowSpec>, focusKey: String?, onFocused: (St
         items(rows, key = { it.key }) { r ->
             Column {
                 if (r.gapBefore) Spacer(Modifier.height(22.dp))
-                PaneRow(r, Modifier.then(if (r.key == target) Modifier.focusRequester(first) else Modifier).onFocusChanged { if (it.hasFocus) onFocused(r.key) })
+                val m = Modifier.then(if (r.key == target) Modifier.focusRequester(first) else Modifier).onFocusChanged { if (it.hasFocus) onFocused(r.key) }
+                if (r.button) PaneButton(r, m) else PaneRow(r, m)
             }
         }
+    }
+}
+
+/** A filled pill as wide as its label, in the accent colour until it takes the white focus. */
+@Composable
+private fun PaneButton(r: PaneRowSpec, modifier: Modifier) {
+    Surface(
+        onClick = r.onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (r.ready) K.Accent else Color.White.copy(alpha = 0.06f),
+            contentColor = if (r.ready) Color.Black else K.Text3,
+            focusedContainerColor = if (r.ready) K.Focus else Color.White.copy(alpha = 0.24f),
+            focusedContentColor = if (r.ready) Color.Black else K.Text,
+        ),
+    ) {
+        Text(
+            r.label, maxLines = 1, softWrap = false, style = K.t(20.sp, FontWeight.SemiBold, LocalContentColor.current),
+            modifier = Modifier.padding(horizontal = 36.dp, vertical = 15.dp),
+        )
     }
 }
 

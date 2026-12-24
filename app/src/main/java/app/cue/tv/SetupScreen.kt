@@ -47,7 +47,7 @@ fun SetupScreen(build: (country: String, codes: Set<String>) -> Unit) {
         } else Settings.selectableProviders(country).map { pr ->
             PaneRowSpec(pr.code, pr.label, checked = pr.code in codes) { codes = if (pr.code in codes) codes - pr.code else codes + pr.code }
         } + PaneRowSpec(
-            "build", "Build my library", gapBefore = true,
+            "build", "Build my library", gapBefore = true, button = true, ready = codes.isNotEmpty(),
             info = if (codes.isEmpty()) PaneInfo("Pick a service", "Choose at least one service to build your library from.")
             else PaneInfo("Ready when you are", "Cue will download ${countryName(country)}'s catalog for ${count(codes.size, "service", "services")}. This takes a couple of minutes."),
         ) { if (codes.isNotEmpty()) build(country, codes) }
