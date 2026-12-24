@@ -93,6 +93,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.NightsStay
@@ -218,6 +221,7 @@ val LocalQuickOpen = androidx.compose.runtime.staticCompositionLocalOf<androidx.
 fun PosterCard(
     t: Title,
     myRating: Int? = null,
+    watched: Boolean = false,
     modifier: Modifier = Modifier,
     onFocus: (Title) -> Unit = {},
     onClick: () -> Unit,
@@ -260,10 +264,9 @@ fun PosterCard(
                         }
                     }
                 }
-                if (myRating != null) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-                        Image(if (myRating < 0) ThumbDown else ThumbUp, null, Modifier.size(12.dp))
-                    }
+                Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (watched) CardBadge { Image(Icons.Outlined.Check, "Watched", Modifier.size(14.dp), colorFilter = ColorFilter.tint(K.Text)) }
+                    if (myRating != null) CardBadge { Image(if (myRating < 0) ThumbDown else ThumbUp, null, Modifier.size(12.dp)) }
                 }
             }
         }
@@ -272,6 +275,12 @@ fun PosterCard(
         // The title is already on the poster: only the scores are shown below, while focused
         Box(Modifier.height(18.dp).alpha(if (focused) 1f else 0f)) { Scores(t) }
     }
+}
+
+/** A small round mark in the corner of a poster. */
+@Composable
+private fun CardBadge(content: @Composable BoxScope.() -> Unit) {
+    Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center, content = content)
 }
 
 /**
@@ -386,12 +395,14 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
     Box(Modifier.fillMaxSize()) {
         if (tab != Tab.SEARCH && tab != Tab.SETTINGS) Backdrop(hero, heightFraction = if (tab.isBrowse) 0.72f else 0.5f, dim = if (tab == Tab.EXPLORE) 0.35f else 0f)
         var mode by remember { mutableStateOf(vm.taste.mode) }
+        var showWatched by remember { mutableStateOf(vm.taste.showWatched) }
+        val setShowWatched = { on: Boolean -> showWatched = on; vm.taste.showWatched = on }
         Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 22.dp).clipToBounds()) {
             when (tab) {
                 Tab.FOR_YOU, Tab.SERIES, Tab.FILMS -> androidx.compose.runtime.key(tab) {
-                    ForYou(vm, c, hero, mode, { mode = it; vm.taste.mode = it }, tab.kind, active, { focusedTitle = it }, open)
+                    ForYou(vm, c, hero, mode, { mode = it; vm.taste.mode = it }, showWatched, setShowWatched, tab.kind, active, { focusedTitle = it }, open)
                 }
-                Tab.EXPLORE -> Explore(vm, c, hero, { focusedTitle = it }, open)
+                Tab.EXPLORE -> Explore(vm, c, hero, showWatched, setShowWatched, { focusedTitle = it }, open)
                 Tab.SEARCH -> SearchTab(vm, c, open)
                 Tab.SETTINGS -> SettingsScreen(c, syncing, error, vm.langLookup.collectAsState().value)
             }
@@ -520,24 +531,35 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier 
     }
 }
 
+/** Whether the lists also show watched titles; the choice is shared by For You, Series, Films and Explore. */
+@Composable
+private fun WatchedSwitch(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
+    ) {
+        Pill("Show watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 13) { set(!on) }
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mode) -> Unit, kind: Kind, active: Boolean, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mode) -> Unit, showWatched: Boolean, setShowWatched: (Boolean) -> Unit, kind: Kind, active: Boolean, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
     val ver by vm.ratingsVersion.collectAsState()
-    val rows by produceState<List<Row>?>(null, c, ver, mode, kind) {
+    val rows by produceState<List<Row>?>(null, c, ver, mode, kind, showWatched) {
         value = withContext(Dispatchers.Default) {
             val r = ArrayList<Row>()
             if (kind == Kind.ALL) {
                 // For You: personal rows only
-                val rec = vm.taste.recommendations(c, limit = 140, mode = mode)
+                val rec = vm.taste.recommendations(c, limit = 140, mode = mode, withWatched = showWatched)
                 r += Row("Series for you", rec.filter { it.isShow }.take(30).sortedWith(rtOrder))
                 r += Row("Films for you", rec.filter { !it.isShow }.take(30).sortedWith(rtOrder))
-                r += vm.taste.genreBest(c, Kind.ALL, 4, mode)
+                r += vm.taste.genreBest(c, Kind.ALL, 4, mode, showWatched)
             } else {
                 // Series / Films: catalog rows; the personal rows from For You are not repeated here
-                r += c.homeRows(kind).map { row -> Row(row.title, row.items.filter { !vm.taste.isHidden(it) }) }
-                r += vm.taste.genreBest(c, kind, 5, mode)
-                r += vm.taste.collections(c, kind)
+                r += c.homeRows(kind).map { row -> Row(row.title, row.items.filter { !vm.taste.isHidden(it, showWatched) }) }
+                r += vm.taste.genreBest(c, kind, 5, mode, showWatched)
+                r += vm.taste.collections(c, kind, showWatched)
             }
             val ofKind = { t: Title -> kind == Kind.ALL || (kind == Kind.SHOW) == t.isShow }
             val cont = if (kind == Kind.ALL) vm.taste.continueRow(c) else emptyList()
@@ -562,6 +584,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
         else if (ver != handledVer) { handledVer = ver; delay(120); runCatching { restore.requestFocus() } }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val rowsGroup = remember { FocusRequester() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler(enabled = active && listState.firstVisibleItemIndex > 0) {
         scope.launch { listState.scrollToItem(0); delay(30); runCatching { firstCard.requestFocus() } }
@@ -570,9 +593,22 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(200.dp).padding(start = 24.dp, top = 4.dp)) {
             HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = 500.dp)
-            TasteSwitch(mode, setMode, Modifier.align(Alignment.TopEnd).padding(end = 40.dp))
+            Column(Modifier.align(Alignment.TopEnd).padding(end = 40.dp), horizontalAlignment = Alignment.End) {
+                TasteSwitch(mode, setMode)
+                Spacer(Modifier.height(10.dp))
+                // It sits level with the left menu: Right from there still goes to the posters
+                WatchedSwitch(
+                    showWatched, setShowWatched,
+                    Modifier.focusProperties {
+                        // Fails while there are no rows on screen; the switch then takes the focus itself
+                        onEnter = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Right) runCatching { rowsGroup.requestFocus() } }
+                    }.focusGroup(),
+                )
+            }
         }
         val list = rows
+        // Changes together with the rows: each row then starts at its first poster, instead of leaving new ones off screen
+        val listedWatched = remember(list) { showWatched }
         if (list == null) {
             Spacer(Modifier.height(1.dp))
         } else if (list.isEmpty()) {
@@ -588,7 +624,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
             }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides topAlign) {
             LazyColumn(
-                modifier = Modifier.topFade(12.dp),
+                modifier = Modifier.focusRequester(rowsGroup).topFade(12.dp),
                 state = listState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -601,6 +637,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                         )
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
                         LazyRow(
+                            state = androidx.compose.runtime.key(listedWatched) { androidx.compose.foundation.lazy.rememberLazyListState() },
                             modifier = Modifier.focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(start = 24.dp, end = 48.dp),
@@ -615,7 +652,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                                 ) { open(t) }
                             } else itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 PosterCard(
-                                    t, vm.taste.rating(t),
+                                    t, vm.taste.rating(t), vm.taste.isWatched(t),
                                     modifier = (if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
                                         .then(if (atRestore(ii)) Modifier.focusRequester(restore) else Modifier),
                                     onFocus = track(ii),
@@ -654,12 +691,12 @@ private data class Choice(val label: String, val apply: (Filters) -> Filters, va
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+private fun Explore(vm: AppVm, c: Catalog, hero: Title?, showWatched: Boolean, setShowWatched: (Boolean) -> Unit, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
     var f by remember { mutableStateOf(Filters()) }
     var dialog by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
     val ver by vm.ratingsVersion.collectAsState()
-    val results by produceState<List<Title>?>(null, c, f, ver) {
-        value = withContext(Dispatchers.Default) { c.apply(f).filter { !vm.taste.isHidden(it) } }
+    val results by produceState<List<Title>?>(null, c, f, ver, showWatched) {
+        value = withContext(Dispatchers.Default) { c.apply(f).filter { !vm.taste.isHidden(it, showWatched) } }
     }
 
     val groups: List<Pair<String, List<Choice>>> = remember(c) {
@@ -716,12 +753,17 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Uni
             Spacer(Modifier.height(40.dp))
         }
         Column(Modifier.weight(1f)) {
-            Box(Modifier.height(150.dp).padding(start = 8.dp)) { HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true) }
+            Box(Modifier.fillMaxWidth().height(150.dp).padding(start = 8.dp)) {
+                HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true)
+                WatchedSwitch(showWatched, setShowWatched, Modifier.align(Alignment.BottomEnd).padding(end = 44.dp))
+            }
             Text(
                 results?.let { NumberFormat.getIntegerInstance(Locale.US).format(it.size) + " titles" } ?: "…",
                 style = K.t(13.sp, color = K.Text3), modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
             )
             val list = results ?: emptyList()
+            // As in For You: start at the top when watched titles come or go
+            val listedWatched = remember(results) { showWatched }
             if (results?.isEmpty() == true) EmptyNote(c, Modifier.padding(start = 8.dp, top = 8.dp), "Nothing matches these filters.")
             val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
             val gridAlign = remember(gap) {
@@ -732,12 +774,13 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Uni
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides gridAlign) {
             LazyVerticalGrid(
                 columns = GridCells.FixedSize(CARD_W),
+                state = androidx.compose.runtime.key(listedWatched) { androidx.compose.foundation.lazy.grid.rememberLazyGridState() },
                 modifier = Modifier.focusRequester(gridGroup).focusRestorer().topFade(16.dp),
                 contentPadding = PaddingValues(start = 8.dp, end = 44.dp, bottom = 60.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                itemsIndexed(list, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t), onFocus = onFocus) { open(t) } }
+                itemsIndexed(list, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t), vm.taste.isWatched(t), onFocus = onFocus) { open(t) } }
             }
             }
         }
@@ -802,6 +845,7 @@ private fun FilterRow(name: String, value: String, active: Boolean, modifier: Mo
 @Composable
 private fun SearchTab(vm: AppVm, c: Catalog, open: (Title) -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
+    val ver by vm.ratingsVersion.collectAsState()
     val popular = remember(c) { c.titles.filter { !vm.taste.isHidden(it) }.sortedBy { it.popularity }.take(40) }
     val searching = q.trim().length >= 2
     val results by produceState(popular, c, q) {
@@ -844,7 +888,9 @@ private fun SearchTab(vm: AppVm, c: Catalog, open: (Title) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            itemsIndexed(results, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t)) { open(t) } }
+            itemsIndexed(results, key = { _, t -> t.id }) { _, t ->
+                PosterCard(t, remember(ver) { vm.taste.rating(t) }, remember(ver) { vm.taste.isWatched(t) }) { open(t) }
+            }
         }
     }
 }
@@ -1003,7 +1049,7 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open
                 Text("More like this", style = K.t(16.sp, FontWeight.SemiBold))
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(end = 40.dp)) {
-                    items(similar, key = { it.id }) { s -> PosterCard(s, vm.taste.rating(s)) { open(s) } }
+                    items(similar, key = { it.id }) { s -> PosterCard(s, vm.taste.rating(s), vm.taste.isWatched(s)) { open(s) } }
                 }
             }
         }

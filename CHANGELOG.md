@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- "Show watched" switch at the top of For You, Series, Films and Explore: brings watched titles back into the lists. Off by default and remembered. Watched titles have a tick on their poster
+
 ## 1.0.0
 
 Initial release.
