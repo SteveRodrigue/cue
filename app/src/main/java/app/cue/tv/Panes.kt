@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -142,6 +143,8 @@ internal fun PaneList(rows: List<PaneRowSpec>, focusKey: String?, onFocused: (St
     val target = rows.getOrNull(idx)?.key
     LazyColumn(
         modifier.fillMaxSize()
+            // Coming from the left menu: the row that last had focus, or the starting row, not the one nearest to the menu
+            .focusRestorer(first)
             // Soft top and bottom edges instead of a hard cut where the list scrolls
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
