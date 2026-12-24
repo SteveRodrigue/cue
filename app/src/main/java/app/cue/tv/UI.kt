@@ -134,7 +134,7 @@ fun App(vm: AppVm = viewModel()) {
                         false
                     }) {
                         val tonightOpen by vm.tonight.collectAsState()
-                        HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen) { stack = listOf(it) }
+                        HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen && !quickOpen.value) { stack = listOf(it) }
                         if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty()) { stack = listOf(it) }
                         stack.lastOrNull()?.let { top ->
                             BackHandler { stack = stack.dropLast(1) }
@@ -219,6 +219,16 @@ private const val CONTINUE = "Continue watching"
 val LocalQuick = androidx.compose.runtime.staticCompositionLocalOf<(Title) -> Unit> { {} }
 val LocalQuickOpen = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
 
+/** Opens the quick menu for a card, and gives focus back to the card ([self]) when the menu closes. */
+@Composable
+private fun rememberQuick(self: FocusRequester): (Title) -> Unit {
+    val quick = LocalQuick.current
+    val menuOpen by LocalQuickOpen.current
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; delay(40); runCatching { self.requestFocus() } } }
+    return { t -> pressed = true; quick(t) }
+}
+
 @Composable
 fun PosterCard(
     t: Title,
@@ -228,15 +238,12 @@ fun PosterCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val quick = LocalQuick.current
-    val menuOpen by LocalQuickOpen.current
-    var pressed by remember { mutableStateOf(false) }
     val self = remember { FocusRequester() }
-    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; delay(40); runCatching { self.requestFocus() } } }
+    val quick = rememberQuick(self)
     Column(Modifier.width(CARD_W)) {
         Surface(
             onClick = onClick,
-            onLongClick = { pressed = true; quick(t) },
+            onLongClick = { quick(t) },
             modifier = modifier.focusRequester(self).width(CARD_W).aspectRatio(2f / 3f)
                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus(t) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
@@ -1140,11 +1147,12 @@ private fun SmallAction(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun WatchingCard(t: Title, note: String?, onFocus: (Title) -> Unit, size: Modifier = Modifier.fillMaxWidth().height(150.dp), onClick: () -> Unit) {
-    val quick = LocalQuick.current
+    val self = remember { FocusRequester() }
+    val quick = rememberQuick(self)
     Surface(
         onClick = onClick,
         onLongClick = { quick(t) },
-        modifier = size.onFocusChanged { if (it.isFocused) onFocus(t) },
+        modifier = size.focusRequester(self).onFocusChanged { if (it.isFocused) onFocus(t) },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
         colors = ClickableSurfaceDefaults.colors(
