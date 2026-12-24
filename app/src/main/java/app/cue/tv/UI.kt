@@ -86,6 +86,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -127,7 +128,11 @@ fun App(vm: AppVm = viewModel()) {
                 c == null -> SyncScreen(syncing, error) { vm.refresh() }
                 else -> {
                     // The home screen stays in composition, so focus and scroll position survive navigating back
-                    Box(Modifier.fillMaxSize()) {
+                    val okHeld = remember { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                        if (e.key in OK_KEYS) okHeld.value = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                        false
+                    }) {
                         val tonightOpen by vm.tonight.collectAsState()
                         HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen) { stack = listOf(it) }
                         if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty()) { stack = listOf(it) }
@@ -140,7 +145,7 @@ fun App(vm: AppVm = viewModel()) {
                         val q by vm.question.collectAsState()
                         q?.let { WatchedQuestion(vm, it) }
                         val qm by vm.quick.collectAsState()
-                        qm?.let { QuickMenu(vm, it) }
+                        qm?.let { QuickMenu(vm, it, okHeld) }
                     }
                 }
             }
@@ -1248,9 +1253,15 @@ private fun MarkChip(label: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
+private val OK_KEYS = setOf(
+    androidx.compose.ui.input.key.Key.DirectionCenter,
+    androidx.compose.ui.input.key.Key.Enter,
+    androidx.compose.ui.input.key.Key.NumPadEnter,
+)
+
 /** Long-press on a card: watched / watching / liked / not for me. */
 @Composable
-private fun QuickMenu(vm: AppVm, t: Title) {
+private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.State<Boolean>) {
     val ver by vm.ratingsVersion.collectAsState()
     val c = vm.catalog.collectAsState().value ?: return
     val my = remember(ver, t.id) { vm.taste.rating(t) }
@@ -1259,7 +1270,11 @@ private fun QuickMenu(vm: AppVm, t: Title) {
     val first = remember { FocusRequester() }
     val close = { vm.quick.value = null }
     BackHandler { close() }
-    LaunchedEffect(t.id) { delay(80); runCatching { first.requestFocus() } }
+    // Focus stays on the card until OK is released: the release of the long press would otherwise click the first button
+    LaunchedEffect(t.id) {
+        androidx.compose.runtime.snapshotFlow { okHeld.value }.first { !it }
+        delay(80); runCatching { first.requestFocus() }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
         Row(Modifier.clip(RoundedCornerShape(20.dp)).background(K.Surface).padding(28.dp), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
