@@ -142,7 +142,7 @@ More services are available per country in the in-app Services list (Crunchyroll
 Notes:
 
 - Availability depends on JustWatch's data for the country. Cue only queries packages that JustWatch lists for the country at sync time and skips the rest; a service can appear or disappear there without any change in Cue.
-- Only some services have a known Android TV package id (Netflix, Prime Video, HBO Max, Apple TV, YouTube, Disney+, Hulu, Paramount+, Crunchyroll). The others open through their web link (JustWatch deep link first, then the title's web page), which Android TV hands to the installed app or a browser if one handles it; otherwise Cue tries the app's launcher.
+- Only some services have a known Android TV package id (Netflix, Prime Video, HBO Max, Apple TV, YouTube, Disney+, Hulu, Paramount+, Crunchyroll). When their app is installed but accepts none of a title's links, Cue opens the app itself. The others open through their web link (JustWatch deep link first, then the title's web page), which Android TV hands to the installed app or a browser if one handles it. Paramount+ has separate apps for the US (`com.cbs.ott`) and for Canada and other countries (`com.cbs.ca`); Cue uses the one that is installed.
 - Apple TV+ is read from Apple's own web API when the country has a known storefront (all selectable countries); otherwise it is fetched from JustWatch like the other services.
 
 ### In-app settings

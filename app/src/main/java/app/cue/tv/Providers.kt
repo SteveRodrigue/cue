@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
  * @property tiny Label used when a poster has several services.
  * @property aliases Additional JustWatch short names that denote the same service in some countries
  *   (for example Prime Video is `prv` in most countries and `amp` in others; Paramount+ has several plan packages).
+ * @property altPkgs Package ids of other regional builds of the same Android TV app, used when [androidPkg] is not installed.
  */
 data class Provider(
     val code: String,
@@ -20,6 +21,7 @@ data class Provider(
     val tiny: String,
     val color: Color,
     val aliases: List<String> = emptyList(),
+    val altPkgs: List<String> = emptyList(),
 ) {
     /** Every JustWatch short name that maps to this provider. */
     val jwCodes: List<String> get() = listOf(code) + aliases
@@ -41,7 +43,8 @@ object Providers {
 
     private val DISNEY = Provider("dnp", "Disney+", "com.disney.disneyplus", "DISNEY+", "D+", Color(0xFF3B6CFF))
     private val HULU = Provider("hlu", "Hulu", "com.hulu.livingroomplus", "HULU", "HULU", Color(0xFF1CE783))
-    private val PARAMOUNT = Provider("pmp", "Paramount+", "com.cbs.ott", "PARAMOUNT+", "P+", Color(0xFF0064FF), listOf("ppp", "ppe", "pba"))
+    // com.cbs.ott is the US app; Canada and other countries have a separate one, com.cbs.ca
+    val PARAMOUNT = Provider("pmp", "Paramount+", "com.cbs.ott", "PARAMOUNT+", "P+", Color(0xFF0064FF), listOf("ppp", "ppe", "pba"), listOf("com.cbs.ca"))
     private val PEACOCK = Provider("pct", "Peacock", null, "PEACOCK", "PCK", Color(0xFFFFD400), listOf("pcp"))
     private val CRUNCHYROLL = Provider("cru", "Crunchyroll", "com.crunchyroll.crunchyroid", "CRUNCHY", "CR", Color(0xFFF47521))
     private val MUBI = Provider("mbi", "MUBI", null, "MUBI", "MUBI", Color(0xFF9AA7FF))

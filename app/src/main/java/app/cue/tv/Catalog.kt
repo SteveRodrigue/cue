@@ -274,7 +274,8 @@ object Launcher {
 
     fun open(ctx: Context, t: Title, offer: Offer) {
         val p = offer.platform
-        val pkg = p.androidPkg
+        val pkg = installedPkg(ctx, p)
+        val launcher = pkg?.let { ctx.packageManager.getLeanbackLaunchIntentForPackage(it) }
         val tries = buildList {
             when (p.code) {
                 Providers.NETFLIX.code -> {
@@ -300,15 +301,16 @@ object Launcher {
                 Providers.APPLE.code, Providers.YOUTUBE.code -> offer.webUrl?.let { if (pkg != null) add(view(it, pkg)) }
                 else -> {
                     // Generic path: JustWatch's Android TV deep link, then the web link (in the app when its package
-                    // is known, then in any handler), then the app's launcher
-                    offer.deeplink?.let { parseSuitable(it)?.let(::add) }
-                    offer.webUrl?.let { w ->
+                    // is known), then the app's launcher. Any other handler only gets the web link when the app is not
+                    // installed: a TV without a browser accepts it just to say that no app can open it
+                    offer.deeplink?.let { parseSuitable(appLink(p, it))?.let(::add) }
+                    offer.webUrl?.let { appLink(p, it) }?.let { w ->
                         if (pkg != null) add(view(w, pkg))
-                        add(Intent(Intent.ACTION_VIEW, Uri.parse(w)))
+                        if (launcher == null) add(Intent(Intent.ACTION_VIEW, Uri.parse(w)))
                     }
                 }
             }
-            if (pkg != null) ctx.packageManager.getLeanbackLaunchIntentForPackage(pkg)?.let(::add)
+            launcher?.let(::add)
         }
         for (i in tries) {
             try {
@@ -322,6 +324,18 @@ object Launcher {
         }
         Toast.makeText(ctx, "Couldn't open ${p.label}", Toast.LENGTH_LONG).show()
     }
+
+    /** The installed regional build of the app of [p], or its main package id when none is installed. */
+    private fun installedPkg(ctx: Context, p: Provider): String? =
+        (listOfNotNull(p.androidPkg) + p.altPkgs)
+            .firstOrNull { ctx.packageManager.getLeanbackLaunchIntentForPackage(it) != null } ?: p.androidPkg
+
+    /**
+     * [link] with the host the app of [p] accepts. For Canada, JustWatch lists Paramount+ titles under www.cbs.com, but
+     * the app only opens www.paramountplus.com, which JustWatch uses with the same paths in the other countries.
+     */
+    private fun appLink(p: Provider, link: String): String =
+        if (p.code == Providers.PARAMOUNT.code) link.replaceFirst("://www.cbs.com/", "://www.paramountplus.com/") else link
 
     /**
      * A JustWatch deep link that is safe to launch for a service without special handling: it must parse as a VIEW
