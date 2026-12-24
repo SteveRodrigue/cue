@@ -86,6 +86,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -127,20 +128,26 @@ fun App(vm: AppVm = viewModel()) {
                 c == null -> SyncScreen(syncing, error) { vm.refresh() }
                 else -> {
                     // The home screen stays in composition, so focus and scroll position survive navigating back
-                    Box(Modifier.fillMaxSize()) {
+                    val okHeld = remember { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                        if (e.key in OK_KEYS) okHeld.value = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                        false
+                    }) {
                         val tonightOpen by vm.tonight.collectAsState()
-                        HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen) { stack = listOf(it) }
-                        if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty()) { stack = listOf(it) }
+                        val q by vm.question.collectAsState()
+                        val qm by vm.quick.collectAsState()
+                        // The question and the quick menu open on top of everything else
+                        val covered = q != null || qm != null
+                        HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen && !quickOpen.value) { stack = listOf(it) }
+                        if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty() && !covered) { stack = listOf(it) }
                         stack.lastOrNull()?.let { top ->
                             BackHandler { stack = stack.dropLast(1) }
-                            Box(Modifier.fillMaxSize().background(K.Bg).trapFocus()) {
-                                androidx.compose.runtime.key(top.id) { DetailScreen(vm, c, top, back = { stack = stack.dropLast(1) }) { stack = stack + it } }
+                            Box(Modifier.fillMaxSize().background(K.Bg).trapFocus(!covered)) {
+                                androidx.compose.runtime.key(top.id) { DetailScreen(vm, c, top, active = !covered, back = { stack = stack.dropLast(1) }) { stack = stack + it } }
                             }
                         }
-                        val q by vm.question.collectAsState()
                         q?.let { WatchedQuestion(vm, it) }
-                        val qm by vm.quick.collectAsState()
-                        qm?.let { QuickMenu(vm, it) }
+                        qm?.let { QuickMenu(vm, it, okHeld) }
                     }
                 }
             }
@@ -214,6 +221,16 @@ private const val CONTINUE = "Continue watching"
 val LocalQuick = androidx.compose.runtime.staticCompositionLocalOf<(Title) -> Unit> { {} }
 val LocalQuickOpen = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
 
+/** Opens the quick menu for a card, and gives focus back to the card ([self]) when the menu closes. */
+@Composable
+private fun rememberQuick(self: FocusRequester): (Title) -> Unit {
+    val quick = LocalQuick.current
+    val menuOpen by LocalQuickOpen.current
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; delay(40); runCatching { self.requestFocus() } } }
+    return { t -> pressed = true; quick(t) }
+}
+
 @Composable
 fun PosterCard(
     t: Title,
@@ -223,15 +240,12 @@ fun PosterCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val quick = LocalQuick.current
-    val menuOpen by LocalQuickOpen.current
-    var pressed by remember { mutableStateOf(false) }
     val self = remember { FocusRequester() }
-    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; delay(40); runCatching { self.requestFocus() } } }
+    val quick = rememberQuick(self)
     Column(Modifier.width(CARD_W)) {
         Surface(
             onClick = onClick,
-            onLongClick = { pressed = true; quick(t) },
+            onLongClick = { quick(t) },
             modifier = modifier.focusRequester(self).width(CARD_W).aspectRatio(2f / 3f)
                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus(t) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
@@ -375,6 +389,7 @@ private enum class Tab(val label: String, val kind: Kind = Kind.ALL) {
 }
 private val Tab.isBrowse get() = this == Tab.FOR_YOU || this == Tab.SERIES || this == Tab.FILMS
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error: String?, active: Boolean, open: (Title) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
@@ -383,15 +398,18 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
     var hero by remember { mutableStateOf<Title?>(null) }
     LaunchedEffect(focusedTitle) { delay(180); hero = focusedTitle } // debounce while scrolling fast
 
-    Box(Modifier.fillMaxSize()) {
+    // When a layer above closes, the system hands the focus to the first item it finds, often the left menu.
+    // Send it to the card the layer was opened from instead; without such a card the default applies.
+    val restore = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().focusProperties { onEnter = { runCatching { restore.requestFocus() } } }.focusGroup()) {
         if (tab != Tab.SEARCH && tab != Tab.SETTINGS) Backdrop(hero, heightFraction = if (tab.isBrowse) 0.72f else 0.5f, dim = if (tab == Tab.EXPLORE) 0.35f else 0f)
         var mode by remember { mutableStateOf(vm.taste.mode) }
         Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 22.dp).clipToBounds()) {
             when (tab) {
                 Tab.FOR_YOU, Tab.SERIES, Tab.FILMS -> androidx.compose.runtime.key(tab) {
-                    ForYou(vm, c, hero, mode, { mode = it; vm.taste.mode = it }, tab.kind, active, { focusedTitle = it }, open)
+                    ForYou(vm, c, hero, mode, { mode = it; vm.taste.mode = it }, tab.kind, active, restore, { focusedTitle = it }, open)
                 }
-                Tab.EXPLORE -> Explore(vm, c, hero, { focusedTitle = it }, open)
+                Tab.EXPLORE -> Explore(vm, c, hero, active, restore, { focusedTitle = it }, open)
                 Tab.SEARCH -> SearchTab(vm, c, open)
                 Tab.SETTINGS -> SettingsScreen(c, syncing, error, vm.langLookup.collectAsState().value)
             }
@@ -520,9 +538,15 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier 
     }
 }
 
+/** The card that last had focus. If its title leaves the list, the card that takes its place is used instead. */
+private class Spot(val id: String, val index: Int, val row: String = "", val rowIndex: Int = 0) {
+    fun rowIn(rows: List<Row>) = rows.indexOfFirst { it.title == row }.takeIf { it >= 0 } ?: minOf(rowIndex, rows.lastIndex)
+    fun indexIn(items: List<Title>) = items.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: minOf(index, items.lastIndex)
+}
+
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mode) -> Unit, kind: Kind, active: Boolean, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mode) -> Unit, kind: Kind, active: Boolean, restore: FocusRequester, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
     val ver by vm.ratingsVersion.collectAsState()
     val rows by produceState<List<Row>?>(null, c, ver, mode, kind) {
         value = withContext(Dispatchers.Default) {
@@ -552,16 +576,30 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
     }
     val firstCard = remember { FocusRequester() }
     var didFocus by remember { mutableStateOf(false) }
-    // After a mark from the quick menu the card may leave its row; keep focus at the same spot
-    val restore = remember { FocusRequester() }
-    val lastPos = remember { IntArray(2) }
+    // After a mark the card may leave its row; keep focus at the same spot
+    val last = remember { arrayOfNulls<Spot>(1) }
+    var spot by remember { mutableStateOf<Spot?>(null) }
     var handledVer by remember { mutableStateOf(ver) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    /** Rows may have come or gone above it: a row outside the screen would take the focus without scrolling into view. */
+    suspend fun showSpot() {
+        val row = spot?.rowIn(rows?.takeIf { it.isNotEmpty() } ?: return) ?: return
+        val info = listState.layoutInfo
+        if (info.visibleItemsInfo.none { it.index == row && it.offset + it.size <= info.viewportEndOffset }) listState.scrollToItem(row)
+    }
     LaunchedEffect(rows) {
         val r = rows ?: return@LaunchedEffect
         if (!didFocus) { r.firstOrNull()?.items?.firstOrNull()?.let(onFocus); delay(60); runCatching { firstCard.requestFocus() }; didFocus = true }
-        else if (ver != handledVer) { handledVer = ver; delay(120); runCatching { restore.requestFocus() } }
+        else if (ver != handledVer) {
+            handledVer = ver
+            spot = last[0]
+            delay(120)
+            showSpot()
+            if (active) runCatching { restore.requestFocus() }
+        }
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // The card to return to when the details or Tonight close
+    LaunchedEffect(active) { if (!active) spot = last[0] else if (didFocus) { showSpot(); runCatching { restore.requestFocus() } } }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler(enabled = active && listState.firstVisibleItemIndex > 0) {
         scope.launch { listState.scrollToItem(0); delay(30); runCatching { firstCard.requestFocus() } }
@@ -593,7 +631,9 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                 contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
+                val spotRow = spot?.rowIn(list)
                 itemsIndexed(list, key = { _, r -> r.title }) { ri, row ->
+                    val spotIndex = if (ri == spotRow) spot?.indexIn(row.items) else null
                     Column {
                         Text(
                             row.title.substringBefore("  ·  "), style = K.t(18.sp, FontWeight.SemiBold, K.Text, ls = (-0.2).sp),
@@ -605,19 +645,18 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(start = 24.dp, end = 48.dp),
                         ) {
-                            val atRestore = { ii: Int -> lastPos[0] == ri && minOf(lastPos[1], row.items.size - 1) == ii }
-                            val track = { ii: Int -> { t: Title -> lastPos[0] = ri; lastPos[1] = ii; onFocus(t) } }
+                            val track = { ii: Int -> { t: Title -> last[0] = Spot(t.id, ii, row.title, ri); onFocus(t) } }
                             if (row.title == CONTINUE) itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 WatchingCard(
                                     t, vm.taste.lastNote(c, t), track(ii),
                                     Modifier.width(400.dp).height(132.dp).then(if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
-                                        .then(if (atRestore(ii)) Modifier.focusRequester(restore) else Modifier),
+                                        .then(if (ii == spotIndex) Modifier.focusRequester(restore) else Modifier),
                                 ) { open(t) }
                             } else itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 PosterCard(
                                     t, vm.taste.rating(t),
                                     modifier = (if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
-                                        .then(if (atRestore(ii)) Modifier.focusRequester(restore) else Modifier),
+                                        .then(if (ii == spotIndex) Modifier.focusRequester(restore) else Modifier),
                                     onFocus = track(ii),
                                 ) { open(t) }
                             }
@@ -654,12 +693,28 @@ private data class Choice(val label: String, val apply: (Filters) -> Filters, va
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
+private fun Explore(vm: AppVm, c: Catalog, hero: Title?, active: Boolean, restore: FocusRequester, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
     var f by remember { mutableStateOf(Filters()) }
     var dialog by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
     val ver by vm.ratingsVersion.collectAsState()
     val results by produceState<List<Title>?>(null, c, f, ver) {
         value = withContext(Dispatchers.Default) { c.apply(f).filter { !vm.taste.isHidden(it) } }
+    }
+    // Same as in For You: focus returns to the card the details were opened from, or to the one that took its place
+    val last = remember { arrayOfNulls<Spot>(1) }
+    var spot by remember { mutableStateOf<Spot?>(null) }
+    LaunchedEffect(active) {
+        if (!active) spot = last[0] else if (spot != null) runCatching { restore.requestFocus() }
+    }
+    val shown = remember { arrayOf(f to results) }
+    LaunchedEffect(results) {
+        val (oldFilters, old) = shown[0]
+        shown[0] = f to results
+        val id = last[0]?.id
+        // Only when a mark removed the focused title; changing a filter must leave the focus on the filters
+        if (active && f == oldFilters && old?.any { it.id == id } == true && results?.none { it.id == id } == true) {
+            spot = last[0]; delay(120); runCatching { restore.requestFocus() }
+        }
     }
 
     val groups: List<Pair<String, List<Choice>>> = remember(c) {
@@ -708,8 +763,8 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Uni
         Column(Modifier.width(250.dp).fillMaxHeight().padding(start = 36.dp, end = 12.dp).verticalScroll(rememberScrollState())) {
             groups.forEach { (name, choices) ->
                 val current = choices.firstOrNull { it.isOn(f) }?.label ?: choices.first().label
-                val active = choices.firstOrNull()?.isOn(f) == false
-                FilterRow(name, current, active, Modifier.focusProperties { right = gridGroup }) { dialog = name to choices }
+                val filtered = choices.firstOrNull()?.isOn(f) == false
+                FilterRow(name, current, filtered, Modifier.focusProperties { right = gridGroup }) { dialog = name to choices }
             }
             Spacer(Modifier.height(6.dp))
             Pill("Reset filters", size = 13) { f = Filters() }
@@ -737,7 +792,14 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, onFocus: (Title) -> Uni
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                itemsIndexed(list, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t), onFocus = onFocus) { open(t) } }
+                val spotIndex = spot?.indexIn(list)
+                itemsIndexed(list, key = { _, t -> t.id }) { i, t ->
+                    PosterCard(
+                        t, vm.taste.rating(t),
+                        modifier = if (i == spotIndex) Modifier.focusRequester(restore) else Modifier,
+                        onFocus = { last[0] = Spot(it.id, i); onFocus(it) },
+                    ) { open(t) }
+                }
             }
             }
         }
@@ -854,14 +916,22 @@ private fun SearchTab(vm: AppVm, c: Catalog, open: (Title) -> Unit) {
 // ======================================================================
 
 @Composable
-private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open: (Title) -> Unit) {
+private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, active: Boolean, back: () -> Unit, open: (Title) -> Unit) {
     val ctx = LocalContext.current
     val ver by vm.ratingsVersion.collectAsState()
     val my = remember(ver, t.id) { vm.taste.rating(t) }
     val primary = remember { FocusRequester() }
-    LaunchedEffect(t.id) { delay(60); runCatching { primary.requestFocus() } }
+    // Also after the "did you watch it?" question; after the quick menu the pressed card takes the focus back itself
+    val menuOpen by LocalQuickOpen.current
+    var afterMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(t.id, active) {
+        if (!active) { afterMenu = menuOpen; return@LaunchedEffect }
+        if (afterMenu) { afterMenu = false; return@LaunchedEffect }
+        delay(60); runCatching { primary.requestFocus() }
+    }
 
     val scroll = rememberScrollState()
+    var onButtons by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val yt = c.yt[t.id]
     val ep = remember(ver, t.id) { vm.taste.episode(t) }
@@ -892,7 +962,11 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open
             }
             Spacer(Modifier.height(26.dp))
             Row(
-                Modifier.onFocusChanged { if (it.hasFocus) scope.launch { delay(90); scroll.animateScrollTo(0) } },
+                Modifier.onFocusChanged {
+                    onButtons = it.hasFocus
+                    // Not when the focus only passes by, as it does when the quick menu closes
+                    if (it.hasFocus) scope.launch { delay(90); if (onButtons) scroll.animateScrollTo(0) }
+                },
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (yt != null) {
@@ -1135,11 +1209,12 @@ private fun SmallAction(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun WatchingCard(t: Title, note: String?, onFocus: (Title) -> Unit, size: Modifier = Modifier.fillMaxWidth().height(150.dp), onClick: () -> Unit) {
-    val quick = LocalQuick.current
+    val self = remember { FocusRequester() }
+    val quick = rememberQuick(self)
     Surface(
         onClick = onClick,
         onLongClick = { quick(t) },
-        modifier = size.onFocusChanged { if (it.isFocused) onFocus(t) },
+        modifier = size.focusRequester(self).onFocusChanged { if (it.isFocused) onFocus(t) },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
         colors = ClickableSurfaceDefaults.colors(
@@ -1197,9 +1272,15 @@ private fun MarkChip(label: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
+private val OK_KEYS = setOf(
+    androidx.compose.ui.input.key.Key.DirectionCenter,
+    androidx.compose.ui.input.key.Key.Enter,
+    androidx.compose.ui.input.key.Key.NumPadEnter,
+)
+
 /** Long-press on a card: watched / watching / liked / not for me. */
 @Composable
-private fun QuickMenu(vm: AppVm, t: Title) {
+private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.State<Boolean>) {
     val ver by vm.ratingsVersion.collectAsState()
     val c = vm.catalog.collectAsState().value ?: return
     val my = remember(ver, t.id) { vm.taste.rating(t) }
@@ -1208,7 +1289,11 @@ private fun QuickMenu(vm: AppVm, t: Title) {
     val first = remember { FocusRequester() }
     val close = { vm.quick.value = null }
     BackHandler { close() }
-    LaunchedEffect(t.id) { delay(80); runCatching { first.requestFocus() } }
+    // Focus stays on the card until OK is released: the release of the long press would otherwise click the first button
+    LaunchedEffect(t.id) {
+        androidx.compose.runtime.snapshotFlow { okHeld.value }.first { !it }
+        delay(80); runCatching { first.requestFocus() }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
         Row(Modifier.clip(RoundedCornerShape(20.dp)).background(K.Surface).padding(28.dp), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
@@ -1246,9 +1331,16 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     }
     val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(3, p.size)).map { p[(page * 3 + it) % p.size] } } ?: emptyList()
     val first = remember { FocusRequester() }
+    // The film that last had focus (null: one of the buttons), to return to it when the details or the quick menu close
+    var pick by remember { mutableStateOf<Int?>(null) }
+    val restore = remember { FocusRequester() }
+    val refocus = { runCatching { (if (pick == null || picks.isEmpty()) first else restore).requestFocus() } }
     BackHandler(enabled = active) { vm.tonight.value = false }
-    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(K.Bg).trapFocus()) {
+    LaunchedEffect(active) { if (active) { delay(80); refocus() } }
+    // A mark can take the focused film away
+    var handledVer by remember { mutableStateOf(ver) }
+    LaunchedEffect(pool) { if (ver != handledVer) { handledVer = ver; if (active && pick != null) { delay(80); refocus() } } }
+    Box(Modifier.fillMaxSize().background(K.Bg).trapFocus(active)) {
         Backdrop(picks.firstOrNull(), heightFraction = 1f, dim = 0.55f)
         Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 26.dp)) {
             Pill("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, size = 13, modifier = Modifier.offset(x = (-14).dp)) { vm.tonight.value = false }
@@ -1257,13 +1349,13 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
             Spacer(Modifier.height(2.dp))
             Text("A film, picked for your taste. Choose a mood.", style = K.t(14.sp, color = K.Text2))
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.onFocusChanged { if (it.hasFocus) pick = null }.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 Mood.entries.forEachIndexed { i, m ->
                     Pill(m.label, selected = mood == m, size = 13, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier) { mood = m; page = 0 }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.onFocusChanged { if (it.hasFocus) pick = null }.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Any length", "Under 1h 45m", "Under 2h 15m").forEachIndexed { i, l -> Pill(l, selected = len == i, size = 13) { len = i; page = 0 } }
                 Spacer(Modifier.width(18.dp))
                 if ((pool?.size ?: 0) > 3) Pill("Shuffle", size = 13) { page++ }
@@ -1273,7 +1365,13 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
                 pool == null -> Text("Picking…", style = K.t(15.sp, color = K.Text3))
                 picks.isEmpty() -> Text("Nothing fits this mood and length. Try another.", style = K.t(15.sp, color = K.Text2))
                 else -> Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    picks.forEach { t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f)) { open(t) } } }
+                    val spot = pick?.coerceAtMost(picks.lastIndex)
+                    picks.forEachIndexed { i, t ->
+                        androidx.compose.runtime.key(t.id) {
+                            val focus = Modifier.onFocusChanged { if (it.hasFocus) pick = i }.then(if (i == spot) Modifier.focusRequester(restore) else Modifier)
+                            TonightCard(t, Modifier.weight(1f).then(focus)) { open(t) }
+                        }
+                    }
                 }
             }
         }
@@ -1314,6 +1412,9 @@ private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** Full-screen layers (details, Tonight) keep focus inside, so arrow keys never reach the hidden screen below. */
+/**
+ * Full-screen layers (details, Tonight) keep focus inside, so arrow keys never reach the hidden screen below.
+ * Not [enabled] while another layer is on top, which could not take the focus otherwise.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
-private fun Modifier.trapFocus(): Modifier = this.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
+private fun Modifier.trapFocus(enabled: Boolean): Modifier = this.focusProperties { exit = { if (enabled) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
