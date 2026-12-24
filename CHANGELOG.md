@@ -6,6 +6,7 @@
 - Settings: a minimum Rotten Tomatoes score for the same tabs; when both minimums are set, titles must reach both
 - Paramount+: the app used in Canada and other countries outside the US (`com.cbs.ca`) is recognised too, and Canadian titles open in it instead of showing "no app can perform this action"
 - When a title's link is not accepted by its installed app, Cue opens the app itself instead of handing the link to a browser
+- "Show watched" switch at the top of For You, Series, Films and Explore: brings watched titles back into the lists. Off by default and remembered. Watched titles have a tick on their poster
 
 ## 1.0.0
 
