@@ -583,7 +583,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     /** Rows may have come or gone above it: a row outside the screen would take the focus without scrolling into view. */
     suspend fun showSpot() {
-        val row = spot?.rowIn(rows ?: return) ?: return
+        val row = spot?.rowIn(rows?.takeIf { it.isNotEmpty() } ?: return) ?: return
         val info = listState.layoutInfo
         if (info.visibleItemsInfo.none { it.index == row && it.offset + it.size <= info.viewportEndOffset }) listState.scrollToItem(row)
     }
