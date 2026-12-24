@@ -17,6 +17,8 @@ data class FilterSnapshot(
     val hiddenCountries: Set<String>,
     val langMode: LangMode,
     val langs: Set<String>,
+    val minImdb: Double,
+    val minRt: Int,
 )
 
 /**
@@ -27,6 +29,12 @@ data class FilterSnapshot(
  */
 object Settings {
     val DEFAULT_HIDDEN_GENRES = setOf("Kids & Family", "Animation", "Music & Musical")
+
+    /** Values offered for the minimum IMDb rating; 0 means any rating. */
+    val MIN_IMDB_CHOICES = listOf(0.0, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5)
+
+    /** Values offered for the minimum Rotten Tomatoes score in percent; 0 means any score. */
+    val MIN_RT_CHOICES = listOf(0, 60, 75, 85, 90, 95)
 
     /** Metadata languages offered in the app (JustWatch `language` argument). */
     val META_LANGUAGES = listOf("en", "tr", "de", "fr", "es", "it", "nl")
@@ -53,6 +61,8 @@ object Settings {
     @Volatile private var hiddenCountriesValue: Set<String> = emptySet()
     @Volatile private var langModeValue: LangMode = LangMode.OFF
     @Volatile private var langsValue: Set<String> = emptySet()
+    @Volatile private var minImdbValue: Double = 0.0
+    @Volatile private var minRtValue: Int = 0
     /** Country -> explicitly chosen provider codes. Countries without an entry use the build override or the default list. */
     @Volatile private var setupDoneValue = false
     @Volatile private var providerChoices: Map<String, Set<String>> = emptyMap()
@@ -68,6 +78,8 @@ object Settings {
         p.getStringSet("hiddenCountries", null)?.let { hiddenCountriesValue = it.toSet() }
         p.getString("langMode", null)?.let { m -> runCatching { LangMode.valueOf(m) }.getOrNull()?.let { langModeValue = it } }
         p.getStringSet("langs", null)?.let { langsValue = it.toSet() }
+        p.getFloat("minImdb", 0f).toDouble().takeIf { it in MIN_IMDB_CHOICES }?.let { minImdbValue = it }
+        p.getInt("minRt", 0).takeIf { it in MIN_RT_CHOICES }?.let { minRtValue = it }
         setupDoneValue = p.getBoolean("setupDone", false)
         providerChoices = p.all.entries
             .filter { it.key.startsWith("providers.") }
@@ -122,6 +134,10 @@ object Settings {
     val hiddenCountries: Set<String> get() = hiddenCountriesValue
     val langMode: LangMode get() = langModeValue
     val langs: Set<String> get() = langsValue
+    /** Lowest IMDb rating a title needs to be suggested, see [Catalog.suggested]; 0 means any. */
+    val minImdb: Double get() = minImdbValue
+    /** Lowest Rotten Tomatoes score a title needs to be suggested, on top of [minImdb]; 0 means any. */
+    val minRt: Int get() = minRtValue
 
     /** Provider codes enabled for [country]: the user's choice, else the `cue.providers` build override (build country only), else the country default. */
     fun enabledCodes(country: String = countryValue): Set<String> {
@@ -140,7 +156,7 @@ object Settings {
         return available + extra
     }
 
-    fun snapshot() = FilterSnapshot(enabledCodes(), hiddenGenresValue, hiddenCountriesValue, langModeValue, langsValue)
+    fun snapshot() = FilterSnapshot(enabledCodes(), hiddenGenresValue, hiddenCountriesValue, langModeValue, langsValue, minImdbValue, minRtValue)
 
     // ---------- Setters: each persists and bumps [version] only when the value really changed ----------
 
@@ -190,6 +206,18 @@ object Settings {
         if (m == langModeValue) return
         langModeValue = m
         commit { putString("langMode", m.name) }
+    }
+
+    fun setMinImdb(v: Double) {
+        if (v == minImdbValue || v !in MIN_IMDB_CHOICES) return
+        minImdbValue = v
+        commit { putFloat("minImdb", v.toFloat()) }
+    }
+
+    fun setMinRt(v: Int) {
+        if (v == minRtValue || v !in MIN_RT_CHOICES) return
+        minRtValue = v
+        commit { putInt("minRt", v) }
     }
 
     fun setLangs(l: Set<String>) {
