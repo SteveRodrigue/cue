@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Paramount+: the app used in Canada and other countries outside the US (`com.cbs.ca`) is recognised too, so plain web links and the launcher fallback reach it
+
 ## 1.0.0
 
 Initial release.
