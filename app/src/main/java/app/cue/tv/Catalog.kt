@@ -274,7 +274,7 @@ object Launcher {
 
     fun open(ctx: Context, t: Title, offer: Offer) {
         val p = offer.platform
-        val pkg = p.androidPkg
+        val pkg = installedPkg(ctx, p)
         val tries = buildList {
             when (p.code) {
                 Providers.NETFLIX.code -> {
@@ -322,6 +322,11 @@ object Launcher {
         }
         Toast.makeText(ctx, "Couldn't open ${p.label}", Toast.LENGTH_LONG).show()
     }
+
+    /** The installed regional build of the app of [p], or its main package id when none is installed. */
+    private fun installedPkg(ctx: Context, p: Provider): String? =
+        (listOfNotNull(p.androidPkg) + p.altPkgs)
+            .firstOrNull { ctx.packageManager.getLeanbackLaunchIntentForPackage(it) != null } ?: p.androidPkg
 
     /**
      * A JustWatch deep link that is safe to launch for a service without special handling: it must parse as a VIEW
