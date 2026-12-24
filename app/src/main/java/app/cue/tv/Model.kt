@@ -116,6 +116,9 @@ data class Title(
     }
 }
 
+/** "7.0 and up", or "Any rating" for 0. */
+fun minImdbLabel(min: Double): String = if (min <= 0.0) "Any rating" else "$min and up"
+
 /** Country code → English name */
 fun countryName(code: String): String =
     runCatching { java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).ifEmpty { code } }.getOrDefault(code)

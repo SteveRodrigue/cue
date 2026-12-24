@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Paramount+: the app used in Canada and other countries outside the US (`com.cbs.ca`) is recognised too, so plain web links and the launcher fallback reach it
+- Settings: a minimum IMDb rating for For You, Series, Films and Tonight, remembered between launches. Off by default; Explore and Search still show everything
 
 ## 1.0.0
 

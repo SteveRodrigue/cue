@@ -55,6 +55,13 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
     private val cfg = Settings.snapshot()
 
     val titles: List<Title> = raw.mapNotNull { visible(it) }
+    /**
+     * The titles For You, Series, Films and Tonight pick from: [titles] that reach the minimum IMDb rating. Explore, Search
+     * and the personal lists (My list, Continue watching, watched) use all of [titles]. Unrated titles do not reach a
+     * minimum; the curated YouTube series are the user's own picks and always do.
+     */
+    val suggested: List<Title> =
+        if (cfg.minImdb <= 0.0) titles else titles.filter { (it.imdb ?: 0.0) >= cfg.minImdb || Providers.YOUTUBE in it.platforms }
     val byId: Map<String, Title> by lazy { titles.associateBy { it.id } }
     private val trLocale = Region.locale
 
@@ -110,8 +117,8 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
     val allCountries: List<String> by lazy { ranked(raw.asSequence().flatMap { it.countries }) }
     val allLanguages: List<String> by lazy { ranked(raw.asSequence().mapNotNull { it.language }) }
 
-    fun apply(f: Filters): List<Title> {
-        val seq = titles.asSequence().filter { t ->
+    fun apply(f: Filters, from: List<Title> = titles): List<Title> {
+        val seq = from.asSequence().filter { t ->
             (f.platform == null || t.platforms.contains(f.platform)) &&
                 (f.genre in blockedGenres || !isBlocked(t)) &&
                 (f.kind == Kind.ALL || (f.kind == Kind.SHOW) == t.isShow) &&
@@ -153,18 +160,18 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
 
     private fun buildHomeRows(kind: Kind): List<Row> {
         val rows = ArrayList<Row>()
-        val pool = titles.filter { !isBlocked(it) && (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) }
+        val pool = suggested.filter { !isBlocked(it) && (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) }
         fun top(list: List<Title>, minImdb: Double, minVotes: Int) =
             list.filter { (it.imdb ?: 0.0) >= minImdb && (it.imdbVotes ?: 0) >= minVotes }.sortedWith(rtOrder).take(40)
-        rows += Row("Recently added", apply(Filters(kind = kind, sort = Sort.ADDED)).take(40))
+        rows += Row("Recently added", apply(Filters(kind = kind, sort = Sort.ADDED), suggested).take(40))
         if (kind == Kind.ALL) rows += Row("Critics' favourites", pool.filter { (it.rt ?: 0) >= 90 && (it.imdbVotes ?: 0) >= 20000 }.sortedWith(rtOrder).take(40))
         when (kind) {
             Kind.ALL -> {
                 rows += Row("Top-rated series", top(pool.filter { it.isShow }, 8.0, 10000))
                 rows += Row("Top-rated films", top(pool.filter { !it.isShow }, 7.5, 20000))
                 providers.forEach { p ->
-                    rows += Row("${p.label} · series", apply(Filters(platform = p, kind = Kind.SHOW)).take(40))
-                    rows += Row("${p.label} · films", apply(Filters(platform = p, kind = Kind.MOVIE)).take(40))
+                    rows += Row("${p.label} · series", apply(Filters(platform = p, kind = Kind.SHOW), suggested).take(40))
+                    rows += Row("${p.label} · films", apply(Filters(platform = p, kind = Kind.MOVIE), suggested).take(40))
                 }
             }
             // Series / Films stay minimal: platform and genre rows exist as filters in Explore
@@ -172,7 +179,7 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
             Kind.MOVIE -> rows += Row("Top-rated", top(pool, 7.5, 20000))
         }
         if (kind == Kind.ALL) (preferredGenres ?: genres.filter { it !in blockedGenres }.take(10))
-            .forEach { g -> rows += Row(g, apply(Filters(kind = kind, genre = g)).take(40)) }
+            .forEach { g -> rows += Row(g, apply(Filters(kind = kind, genre = g), suggested).take(40)) }
         return rows.filter { it.items.isNotEmpty() }
     }
 
