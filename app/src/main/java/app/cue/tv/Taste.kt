@@ -285,7 +285,7 @@ class Taste(private val ctx: Context) {
             return g + c + q + pop
         }
         fun quality(t: Title) = ((t.imdb ?: 6.0) - 6.8) * 0.9 + ((t.rt ?: 60) - 70) / 30.0 * 0.4
-        val fresh = catalog.titles.asSequence().filter { !isWatched(it) && rating(it) == null && !catalog.isBlocked(it) && (it.imdbVotes ?: 0) >= 3000 }
+        val fresh = catalog.suggested.asSequence().filter { !isWatched(it) && rating(it) == null && !catalog.isBlocked(it) && (it.imdbVotes ?: 0) >= 3000 }
         return when (mode) {
             Mode.SAME -> fresh.map { it to score(it) }.sortedByDescending { it.second }
             Mode.NEAR -> {
@@ -324,11 +324,12 @@ class Taste(private val ctx: Context) {
         val seeds = similarBy.sortedByDescending { (id, w, _) -> w + if (id in liked) 10.0 else 0.0 }.take(12)
         val day = java.time.LocalDate.now().toEpochDay().toInt()
         val order = seeds.indices.map { seeds[(it + day) % seeds.size] }
+        val shown = c.suggested.associateBy { it.id }
         val out = ArrayList<Row>()
         for ((id, _, ids) in order) {
             if (out.size >= 3) break
             val name = c.byId[id]?.title ?: similarNames[id] ?: continue
-            val items = ids.mapNotNull { c.byId[it] }
+            val items = ids.mapNotNull { shown[it] }
                 .filter { !isHidden(it) && !c.isBlocked(it) && (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) }
             if (items.size >= 5) out += Row("Because you liked $name", items)
         }
@@ -345,7 +346,7 @@ class Taste(private val ctx: Context) {
 
     /** Ready-made collections based on taste. */
     fun collections(c: Catalog, kind: Kind): List<Row> {
-        fun pool(f: (Title) -> Boolean) = c.titles.asSequence()
+        fun pool(f: (Title) -> Boolean) = c.suggested.asSequence()
             .filter { (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) && !isHidden(it) && !c.isBlocked(it) && (it.imdbVotes ?: 0) >= 2000 && f(it) }
             .sortedWith(rtOrder).take(40).toList()
         fun d(t: Title, re: Regex) = t.description?.let { re.containsMatchIn(it) } == true
