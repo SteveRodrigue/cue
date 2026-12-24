@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** The main list and its sub-pages. */
-private enum class Page { Main, Country, Services, Rating, Meta, Mode, Langs, Genres, Origins }
+private enum class Page { Main, Country, Services, Rating, Tomatoes, Meta, Mode, Langs, Genres, Origins }
 
 /**
  * Settings, laid out like Apple TV's: a context panel on the left that follows the focused row, the rows on the right.
@@ -52,6 +52,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
     val langs = remember(ver) { Settings.langs }
     val meta = remember(ver) { Settings.metaLanguage }
     val minImdb = remember(ver) { Settings.minImdb }
+    val minRt = remember(ver) { Settings.minRt }
 
     fun stored(p: Page): Set<String> = when (p) {
         Page.Services -> enabled; Page.Langs -> langs; Page.Genres -> hiddenGenres; Page.Origins -> hiddenCountries
@@ -94,6 +95,10 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             "Minimum IMDb rating", "For You, Series, Films and Tonight only show titles rated at least this high; unrated ones are left out. Explore and Search still show everything.",
             minImdbLabel(minImdb),
         )
+        Page.Tomatoes -> PaneInfo(
+            "Minimum Rotten Tomatoes score", "Works together with the minimum IMDb rating: titles must reach both. Many titles have no Rotten Tomatoes score, and those are left out.",
+            minRtLabel(minRt),
+        )
         Page.Meta -> PaneInfo("Metadata language", "The language of titles and descriptions. Changing it refreshes the catalog.", languageName(meta))
         Page.Mode -> PaneInfo("Original language", "Show everything, only some original languages, or leave some out.", mode.label)
         Page.Langs -> PaneInfo(
@@ -122,6 +127,10 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                 info = pageInfo(Page.Rating),
             ) { open(Page.Rating, Page.Rating.name) })
             add(PaneRowSpec(
+                Page.Tomatoes.name, "Minimum Rotten Tomatoes", minRtLabel(minRt), chevron = true,
+                info = pageInfo(Page.Tomatoes),
+            ) { open(Page.Tomatoes, Page.Tomatoes.name) })
+            add(PaneRowSpec(
                 Page.Meta.name, "Metadata language", languageName(meta), chevron = true,
                 info = pageInfo(Page.Meta),
             ) { open(Page.Meta, Page.Meta.name) })
@@ -149,6 +158,9 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             .map { (code, name) -> PaneRowSpec(code, name, checked = code == country) { Settings.setCountry(code); leave() } }
         Page.Rating -> Settings.MIN_IMDB_CHOICES.map { v ->
             PaneRowSpec(v.toString(), minImdbLabel(v), checked = v == minImdb) { Settings.setMinImdb(v); leave() }
+        }
+        Page.Tomatoes -> Settings.MIN_RT_CHOICES.map { v ->
+            PaneRowSpec(v.toString(), minRtLabel(v), checked = v == minRt) { Settings.setMinRt(v); leave() }
         }
         Page.Meta -> Settings.META_LANGUAGES.map { l ->
             PaneRowSpec(l, languageName(l), checked = l == meta) { Settings.setMetaLanguage(l); leave() }
@@ -190,7 +202,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
     // Initial focus: the row we came from, the selected item of a single choice, else the first row
     fun focusKeyFor(p: Page): String? = when (p) {
         Page.Main -> lastMain ?: Page.Country.name
-        Page.Country -> country; Page.Rating -> minImdb.toString(); Page.Meta -> meta; Page.Mode -> mode.name
+        Page.Country -> country; Page.Rating -> minImdb.toString(); Page.Tomatoes -> minRt.toString(); Page.Meta -> meta; Page.Mode -> mode.name
         else -> null
     }
 
