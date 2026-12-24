@@ -129,17 +129,19 @@ fun App(vm: AppVm = viewModel()) {
                     // The home screen stays in composition, so focus and scroll position survive navigating back
                     Box(Modifier.fillMaxSize()) {
                         val tonightOpen by vm.tonight.collectAsState()
+                        val q by vm.question.collectAsState()
+                        val qm by vm.quick.collectAsState()
+                        // The question and the quick menu open on top of everything else
+                        val covered = q != null || qm != null
                         HomeScreen(vm, c, syncing, error, active = stack.isEmpty() && !tonightOpen) { stack = listOf(it) }
-                        if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty()) { stack = listOf(it) }
+                        if (tonightOpen) TonightSheet(vm, c, active = stack.isEmpty() && !covered) { stack = listOf(it) }
                         stack.lastOrNull()?.let { top ->
                             BackHandler { stack = stack.dropLast(1) }
-                            Box(Modifier.fillMaxSize().background(K.Bg).trapFocus()) {
-                                androidx.compose.runtime.key(top.id) { DetailScreen(vm, c, top, back = { stack = stack.dropLast(1) }) { stack = stack + it } }
+                            Box(Modifier.fillMaxSize().background(K.Bg).trapFocus(!covered)) {
+                                androidx.compose.runtime.key(top.id) { DetailScreen(vm, c, top, active = !covered, back = { stack = stack.dropLast(1) }) { stack = stack + it } }
                             }
                         }
-                        val q by vm.question.collectAsState()
                         q?.let { WatchedQuestion(vm, it) }
-                        val qm by vm.quick.collectAsState()
                         qm?.let { QuickMenu(vm, it) }
                     }
                 }
@@ -854,14 +856,22 @@ private fun SearchTab(vm: AppVm, c: Catalog, open: (Title) -> Unit) {
 // ======================================================================
 
 @Composable
-private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open: (Title) -> Unit) {
+private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, active: Boolean, back: () -> Unit, open: (Title) -> Unit) {
     val ctx = LocalContext.current
     val ver by vm.ratingsVersion.collectAsState()
     val my = remember(ver, t.id) { vm.taste.rating(t) }
     val primary = remember { FocusRequester() }
-    LaunchedEffect(t.id) { delay(60); runCatching { primary.requestFocus() } }
+    // Also after the "did you watch it?" question; after the quick menu the pressed card takes the focus back itself
+    val menuOpen by LocalQuickOpen.current
+    var afterMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(t.id, active) {
+        if (!active) { afterMenu = menuOpen; return@LaunchedEffect }
+        if (afterMenu) { afterMenu = false; return@LaunchedEffect }
+        delay(60); runCatching { primary.requestFocus() }
+    }
 
     val scroll = rememberScrollState()
+    var onButtons by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val yt = c.yt[t.id]
     val ep = remember(ver, t.id) { vm.taste.episode(t) }
@@ -892,7 +902,11 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open
             }
             Spacer(Modifier.height(26.dp))
             Row(
-                Modifier.onFocusChanged { if (it.hasFocus) scope.launch { delay(90); scroll.animateScrollTo(0) } },
+                Modifier.onFocusChanged {
+                    onButtons = it.hasFocus
+                    // Not when the focus only passes by, as it does when the quick menu closes
+                    if (it.hasFocus) scope.launch { delay(90); if (onButtons) scroll.animateScrollTo(0) }
+                },
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (yt != null) {
@@ -1246,9 +1260,16 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     }
     val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(3, p.size)).map { p[(page * 3 + it) % p.size] } } ?: emptyList()
     val first = remember { FocusRequester() }
+    // The film that last had focus (null: one of the buttons), to return to it when the details or the quick menu close
+    var pick by remember { mutableStateOf<Int?>(null) }
+    val restore = remember { FocusRequester() }
+    val refocus = { runCatching { (if (pick == null || picks.isEmpty()) first else restore).requestFocus() } }
     BackHandler(enabled = active) { vm.tonight.value = false }
-    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(K.Bg).trapFocus()) {
+    LaunchedEffect(active) { if (active) { delay(80); refocus() } }
+    // A mark can take the focused film away
+    var handledVer by remember { mutableStateOf(ver) }
+    LaunchedEffect(pool) { if (ver != handledVer) { handledVer = ver; if (active && pick != null) { delay(80); refocus() } } }
+    Box(Modifier.fillMaxSize().background(K.Bg).trapFocus(active)) {
         Backdrop(picks.firstOrNull(), heightFraction = 1f, dim = 0.55f)
         Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 26.dp)) {
             Pill("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, size = 13, modifier = Modifier.offset(x = (-14).dp)) { vm.tonight.value = false }
@@ -1257,13 +1278,13 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
             Spacer(Modifier.height(2.dp))
             Text("A film, picked for your taste. Choose a mood.", style = K.t(14.sp, color = K.Text2))
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.onFocusChanged { if (it.hasFocus) pick = null }.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 Mood.entries.forEachIndexed { i, m ->
                     Pill(m.label, selected = mood == m, size = 13, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier) { mood = m; page = 0 }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.onFocusChanged { if (it.hasFocus) pick = null }.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Any length", "Under 1h 45m", "Under 2h 15m").forEachIndexed { i, l -> Pill(l, selected = len == i, size = 13) { len = i; page = 0 } }
                 Spacer(Modifier.width(18.dp))
                 if ((pool?.size ?: 0) > 3) Pill("Shuffle", size = 13) { page++ }
@@ -1273,7 +1294,13 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
                 pool == null -> Text("Picking…", style = K.t(15.sp, color = K.Text3))
                 picks.isEmpty() -> Text("Nothing fits this mood and length. Try another.", style = K.t(15.sp, color = K.Text2))
                 else -> Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    picks.forEach { t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f)) { open(t) } } }
+                    val spot = pick?.coerceAtMost(picks.lastIndex)
+                    picks.forEachIndexed { i, t ->
+                        androidx.compose.runtime.key(t.id) {
+                            val focus = Modifier.onFocusChanged { if (it.hasFocus) pick = i }.then(if (i == spot) Modifier.focusRequester(restore) else Modifier)
+                            TonightCard(t, Modifier.weight(1f).then(focus)) { open(t) }
+                        }
+                    }
                 }
             }
         }
@@ -1314,6 +1341,9 @@ private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** Full-screen layers (details, Tonight) keep focus inside, so arrow keys never reach the hidden screen below. */
+/**
+ * Full-screen layers (details, Tonight) keep focus inside, so arrow keys never reach the hidden screen below.
+ * Not [enabled] while another layer is on top, which could not take the focus otherwise.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
-private fun Modifier.trapFocus(): Modifier = this.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
+private fun Modifier.trapFocus(enabled: Boolean): Modifier = this.focusProperties { exit = { if (enabled) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
