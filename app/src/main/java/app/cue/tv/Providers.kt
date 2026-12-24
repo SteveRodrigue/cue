@@ -44,7 +44,7 @@ object Providers {
     private val DISNEY = Provider("dnp", "Disney+", "com.disney.disneyplus", "DISNEY+", "D+", Color(0xFF3B6CFF))
     private val HULU = Provider("hlu", "Hulu", "com.hulu.livingroomplus", "HULU", "HULU", Color(0xFF1CE783))
     // com.cbs.ott is the US app; Canada and other countries have a separate one, com.cbs.ca
-    private val PARAMOUNT = Provider("pmp", "Paramount+", "com.cbs.ott", "PARAMOUNT+", "P+", Color(0xFF0064FF), listOf("ppp", "ppe", "pba"), listOf("com.cbs.ca"))
+    val PARAMOUNT = Provider("pmp", "Paramount+", "com.cbs.ott", "PARAMOUNT+", "P+", Color(0xFF0064FF), listOf("ppp", "ppe", "pba"), listOf("com.cbs.ca"))
     private val PEACOCK = Provider("pct", "Peacock", null, "PEACOCK", "PCK", Color(0xFFFFD400), listOf("pcp"))
     private val CRUNCHYROLL = Provider("cru", "Crunchyroll", "com.crunchyroll.crunchyroid", "CRUNCHY", "CR", Color(0xFFF47521))
     private val MUBI = Provider("mbi", "MUBI", null, "MUBI", "MUBI", Color(0xFF9AA7FF))
