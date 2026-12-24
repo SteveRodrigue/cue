@@ -210,6 +210,8 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
         langLookup != null -> "Looking up languages… $langLookup%"
         syncing != null -> "Updating the catalog · ${syncing.first}% · ${syncing.second}"
         error != null -> error
+        // The minimum scores do not apply to Explore and Search, so both counts are given
+        minImdb > 0.0 || minRt > 0 -> "%,d titles reach your minimums\n%,d in Explore and Search".format(c.suggested.size, c.titles.size)
         else -> "%,d of %,d titles shown".format(c.titles.size, c.raw.size)
     }
     val statusIsError = error != null && syncing == null && langLookup == null
