@@ -378,6 +378,8 @@ private val Tab.isBrowse get() = this == Tab.FOR_YOU || this == Tab.SERIES || th
 @Composable
 private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error: String?, active: Boolean, open: (Title) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
+    // Picking Settings in the menu while it is already shown opens it afresh, on its first row
+    var settingsOpened by remember { mutableStateOf(0) }
     BackHandler(enabled = active && tab != Tab.FOR_YOU) { tab = Tab.FOR_YOU }
     var focusedTitle by remember { mutableStateOf<Title?>(null) }
     var hero by remember { mutableStateOf<Title?>(null) }
@@ -393,11 +395,13 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
                 }
                 Tab.EXPLORE -> Explore(vm, c, hero, { focusedTitle = it }, open)
                 Tab.SEARCH -> SearchTab(vm, c, open)
-                Tab.SETTINGS -> SettingsScreen(c, syncing, error, vm.langLookup.collectAsState().value)
+                Tab.SETTINGS -> androidx.compose.runtime.key(settingsOpened) {
+                    SettingsScreen(c, syncing, error, vm.langLookup.collectAsState().value)
+                }
             }
         }
         // Left menu: opens on a left press from any row
-        Rail(vm, c, tab, syncing, error, mode, { mode = it; vm.taste.mode = it }) { tab = it }
+        Rail(vm, c, tab, syncing, error, mode, { mode = it; vm.taste.mode = it }) { if (it == Tab.SETTINGS) settingsOpened++; tab = it }
     }
 }
 
