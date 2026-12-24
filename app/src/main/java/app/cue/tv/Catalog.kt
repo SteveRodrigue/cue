@@ -56,12 +56,14 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
 
     val titles: List<Title> = raw.mapNotNull { visible(it) }
     /**
-     * The titles For You, Series, Films and Tonight pick from: [titles] that reach the minimum IMDb rating. Explore, Search
-     * and the personal lists (My list, Continue watching, watched) use all of [titles]. Unrated titles do not reach a
-     * minimum; the curated YouTube series are the user's own picks and always do.
+     * The titles For You, Series, Films and Tonight pick from: [titles] that reach the minimum IMDb rating and the minimum
+     * Rotten Tomatoes score. Explore, Search and the personal lists (My list, Continue watching, watched) use all of
+     * [titles]. A title without a score does not reach that score's minimum; the curated YouTube series are the user's own
+     * picks and always do.
      */
     val suggested: List<Title> =
-        if (cfg.minImdb <= 0.0) titles else titles.filter { (it.imdb ?: 0.0) >= cfg.minImdb || Providers.YOUTUBE in it.platforms }
+        if (cfg.minImdb <= 0.0 && cfg.minRt <= 0) titles
+        else titles.filter { ((it.imdb ?: 0.0) >= cfg.minImdb && (it.rt ?: 0) >= cfg.minRt) || Providers.YOUTUBE in it.platforms }
     val byId: Map<String, Title> by lazy { titles.associateBy { it.id } }
     private val trLocale = Region.locale
 

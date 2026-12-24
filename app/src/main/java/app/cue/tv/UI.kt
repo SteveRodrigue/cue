@@ -578,7 +578,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
         } else if (list.isEmpty()) {
             EmptyNote(
                 c, Modifier.padding(start = 24.dp, top = 24.dp),
-                hint = if (Settings.minImdb > 0.0) "Try lowering the minimum IMDb rating in Settings." else "Try loosening a filter.",
+                hint = if (Settings.minImdb > 0.0 || Settings.minRt > 0) "Try lowering the minimum scores in Settings." else "Try loosening a filter.",
             )
         } else {
             val rowSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current

@@ -4,6 +4,7 @@
 
 - Paramount+: the app used in Canada and other countries outside the US (`com.cbs.ca`) is recognised too, so plain web links and the launcher fallback reach it
 - Settings: a minimum IMDb rating for For You, Series, Films and Tonight, remembered between launches. Off by default; Explore and Search still show everything
+- Settings: a minimum Rotten Tomatoes score for the same tabs; when both minimums are set, titles must reach both
 
 ## 1.0.0
 

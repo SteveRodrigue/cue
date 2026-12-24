@@ -8,7 +8,7 @@ Single-module Android app (`app/`), package `app.cue.tv`. Kotlin, Jetpack Compos
 | --- | --- |
 | `App.kt` | `Application`; configures the Coil image loader (memory and disk cache). |
 | `Region.kt` | Region values derived from the current country: Apple storefront id, Accept-Language, locale. |
-| `Settings.kt` | Runtime settings in SharedPreferences (country, services, metadata language, minimum IMDb rating, genre/country/language filters) with a version `StateFlow`; first-run state (`setupDone`) and preselection (device country/language; build properties are only fallbacks). |
+| `Settings.kt` | Runtime settings in SharedPreferences (country, services, metadata language, minimum IMDb rating and Rotten Tomatoes score, genre/country/language filters) with a version `StateFlow`; first-run state (`setupDone`) and preselection (device country/language; build properties are only fallbacks). |
 | `Providers.kt` | `Provider` data class, the provider registry and the per-country available/default service lists. |
 | `SettingsScreen.kt` | The Settings page: two-pane layout (context panel + rows) with sub-pages instead of dialogs. |
 | `SetupScreen.kt` | First-run flow (country, services, "Build my library"); nothing is downloaded before it ends. |
