@@ -36,6 +36,11 @@ class Taste(private val ctx: Context) {
         get() = runCatching { Mode.valueOf(prefs.getString("_mode", "SAME")!!) }.getOrDefault(Mode.SAME)
         set(v) { prefs.edit().putString("_mode", v.name).apply() }
 
+    /** Whether For You, Series, Films and Explore also list watched titles. */
+    var showWatched: Boolean
+        get() = prefs.getBoolean("_showWatched", false)
+        set(v) { prefs.edit().putBoolean("_showWatched", v).apply() }
+
     /** Names from taste.json "finished"; must be declared before init (otherwise reset after loading) */
     private var finishedNames: Set<String> = emptySet()
     init { loadSeed(); loadSimilar() }
@@ -225,8 +230,8 @@ class Taste(private val ctx: Context) {
     fun isWatched(t: Title): Boolean = (watchedIds.contains(t.id) || t.id in finishedSeed || isFinished(t)) && !hasNewSeason(t)
     fun inNetflixHistory(t: Title): Boolean = watchedIds.contains(t.id) && Providers.NETFLIX in t.platforms
 
-    /** Hidden from lists: watched, finished and "Not for me" titles. */
-    fun isHidden(t: Title): Boolean = isWatched(t) || rating(t) == -1
+    /** Hidden from lists: "Not for me" titles, and watched and finished ones unless [withWatched]. */
+    fun isHidden(t: Title, withWatched: Boolean = false): Boolean = (!withWatched && isWatched(t)) || rating(t) == -1
 
     /**
      * Similar titles for the detail page: first IMDb's "More like this" list (those in the catalog and not hidden),
@@ -263,8 +268,8 @@ class Taste(private val ctx: Context) {
             .sortedByDescending { it.second }.take(limit).map { it.first }.toList()
     }
 
-    /** Personal fit score; higher = better fit. */
-    fun recommendations(catalog: Catalog, limit: Int = 60, mode: Mode = this.mode): List<Title> {
+    /** Personal fit score; higher = better fit. Rated titles are left out, except watched ones when [withWatched]. */
+    fun recommendations(catalog: Catalog, limit: Int = 60, mode: Mode = this.mode, withWatched: Boolean = false): List<Title> {
         // Genre/country contribution from in-app ratings
         val byId = catalog.titles.associateBy { it.id }
         val liveG = HashMap<String, Double>(); val liveC = HashMap<String, Double>()
@@ -285,7 +290,8 @@ class Taste(private val ctx: Context) {
             return g + c + q + pop
         }
         fun quality(t: Title) = ((t.imdb ?: 6.0) - 6.8) * 0.9 + ((t.rt ?: 60) - 70) / 30.0 * 0.4
-        val fresh = catalog.suggested.asSequence().filter { !isWatched(it) && rating(it) == null && !catalog.isBlocked(it) && (it.imdbVotes ?: 0) >= 3000 }
+        fun eligible(t: Title) = if (isWatched(t)) !isHidden(t, withWatched) else rating(t) == null
+        val fresh = catalog.suggested.asSequence().filter { eligible(it) && !catalog.isBlocked(it) && (it.imdbVotes ?: 0) >= 3000 }
         return when (mode) {
             Mode.SAME -> fresh.map { it to score(it) }.sortedByDescending { it.second }
             Mode.NEAR -> {
@@ -306,8 +312,8 @@ class Taste(private val ctx: Context) {
     }
 
     /** For genres ordered by taste: the best-fitting, highest-rated titles of each genre ("Best in Crime"). */
-    fun genreBest(c: Catalog, kind: Kind, n: Int, mode: Mode = Mode.SAME): List<Row> {
-        val pool = recommendations(c, limit = 3000, mode = mode)
+    fun genreBest(c: Catalog, kind: Kind, n: Int, mode: Mode = Mode.SAME, withWatched: Boolean = false): List<Row> {
+        val pool = recommendations(c, limit = 3000, mode = mode, withWatched = withWatched)
             .filter { (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) && (it.imdb ?: 0.0) >= 7.0 }
         val order = (c.preferredGenres ?: genreW.entries.sortedByDescending { it.value }.map { it.key })
             .filter { it !in c.blockedGenres && it != "Drama" }
@@ -345,9 +351,9 @@ class Taste(private val ctx: Context) {
             .take(36).toList()
 
     /** Ready-made collections based on taste. */
-    fun collections(c: Catalog, kind: Kind): List<Row> {
+    fun collections(c: Catalog, kind: Kind, withWatched: Boolean = false): List<Row> {
         fun pool(f: (Title) -> Boolean) = c.suggested.asSequence()
-            .filter { (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) && !isHidden(it) && !c.isBlocked(it) && (it.imdbVotes ?: 0) >= 2000 && f(it) }
+            .filter { (kind == Kind.ALL || (kind == Kind.SHOW) == it.isShow) && !isHidden(it, withWatched) && !c.isBlocked(it) && (it.imdbVotes ?: 0) >= 2000 && f(it) }
             .sortedWith(rtOrder).take(40).toList()
         fun d(t: Title, re: Regex) = t.description?.let { re.containsMatchIn(it) } == true
         val legal = Regex("\\b(lawyer|attorney|courtroom|prosecutor|trial)s?\\b", RegexOption.IGNORE_CASE)

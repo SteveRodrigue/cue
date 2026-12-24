@@ -13,11 +13,13 @@ Most apps recommend more of the same. Cue lets you decide how far from your tast
 | ![Spot on](docs/screenshots/mode-spot.jpg) | ![Nearby](docs/screenshots/mode-nearby.jpg) | ![Far out](docs/screenshots/mode-far.jpg) |
 | **What fits you best.** The genres, countries and kinds of story you keep coming back to. | **Loved by people who love what you love.** Built from the IMDb and JustWatch "more like this" lists of your favourites. | **Not your usual, but outstanding.** Highly rated titles outside your comfort zone, for the nights you want to be surprised. |
 
-<sub>One taste profile, three distances. Titles you have watched or marked "Not for me" never come back.</sub>
+<sub>One taste profile, three distances. Titles you have watched stay out of the way until you turn on "Show watched"; "Not for me" titles never come back.</sub>
 
 ![The taste switch: press OK to choose how far to go](docs/screenshots/mode-open.jpg)
 
 The switch sits at the top right of For You, Series and Films. Collapsed, it shows the current distance; press OK to open the three choices. The rows made for you and every "Best in <genre>" row follow it.
+
+**Show watched**, just below it and at the top of Explore, brings watched titles back into the lists, with a tick on their posters. It is off by default and remembered.
 
 ## How Cue learns your taste
 
