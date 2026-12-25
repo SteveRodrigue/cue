@@ -53,9 +53,9 @@ Cue builds one browsable catalog of what is available on the streaming services 
 - "Tonight": pick a mood and a length, get three fitting movies
 - Explore with filters (platform, genre, country, year, runtime, minimum IMDb and Rotten Tomatoes score) and search by title, cast or director
 - Continue watching, My list, "Not for me" and watched marks
-- In-app Settings: country, services, metadata language, original-language filter, hidden genres and countries
+- In-app Settings: country, services, metadata language, original-language filter, hidden genres and countries, switches for optional features
 - Deep links into the streaming apps (Netflix, Prime Video, HBO Max, Apple TV and YouTube have dedicated handling)
-- Optional YouTube episode tracker that advances the current episode of curated YouTube series
+- Optional YouTube episode tracker (off by default) that advances the current episode of curated YouTube series
 
 ## How it works
 
@@ -157,12 +157,18 @@ Open **Settings** from the left menu (gear icon, above Refresh). Values are stor
 | Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue looks it up on Wikidata (matched by IMDb id) **only when you turn this filter on** (and on later refreshes only while it is on), for titles whose language is not cached yet; Settings shows "Looking up languages…" while it runs. Without a cached language it falls back to the main language of the production country. Titles with an unknown language are never filtered out. |
 | Hidden genres | Genres removed everywhere (rows, Explore, Search, recommendations, Tonight). Default: Kids & Family, Animation, Music & Musical. |
 | Hidden countries of origin | Production countries removed everywhere. Empty by default. |
+| Optional features | On/off switches, each with a description and a privacy rating (below). |
+
+| Optional feature | Default | Privacy impact | Effect |
+| --- | --- | --- | --- |
+| Look up similar titles | On | Medium | Opening a title asks IMDb and JustWatch for similar ones, sending the title's id. When off, opening a title contacts neither; "More like this" uses the lists already on the device and genre matching. |
+| YouTube series | Off | High | Downloads and shows the series in `youtube.json` (contacts YouTube and IMDb) and lets the episode tracker run. When off, nothing is downloaded, the series are hidden and the tracker reads nothing, even with notification access. Rated high because notification access covers every app's notifications, although Cue only reads YouTube's media session. Your episodes are kept. |
 
 If the filters hide every title, the screens say so and point back to Settings.
 
 ### Optional personal data
 
-Both files are optional. Without them Cue starts with an empty taste profile and no YouTube series. Put them in `app/src/main/assets/` before building; they are git-ignored.
+Both files are optional. Without them Cue starts with an empty taste profile and no YouTube series. The series show once **YouTube series** is on in Settings. Put them in `app/src/main/assets/` before building; they are git-ignored.
 
 **`taste.json`** (JSON object, all keys optional)
 
@@ -190,7 +196,7 @@ An optional `watching.json` (array of `{"title", "last", "date"}`) can seed the 
 
 ### YouTube episode tracker
 
-The tracker follows which episode of a curated YouTube series is playing. It needs notification-listener access, granted once over adb:
+The tracker follows which episode of a curated YouTube series is playing. Turn on **YouTube series** in Settings → Optional features first. It also needs notification-listener access, granted once over adb:
 
 ```sh
 adb shell cmd notification allow_listener app.cue.tv/app.cue.tv.MediaWatch
@@ -200,7 +206,7 @@ It only reads YouTube's media session locally (title and playback position) to a
 
 ## Privacy
 
-Cue has no analytics, no accounts and no telemetry. Nothing leaves the device except the catalog requests to the data sources above. Those requests carry title IDs (for example to look up similar titles for the ones you liked or open), never account or personal data. Ratings, watch history and taste data are stored locally in the app's private storage.
+Cue has no analytics, no accounts and no telemetry. Nothing leaves the device except the catalog requests to the data sources above. Those requests carry title IDs (for example to look up similar titles for the ones you liked or open; **Look up similar titles** in Settings stops the lookup for opened titles), never account or personal data. Ratings, watch history and taste data are stored locally in the app's private storage.
 
 ## Contributing
 

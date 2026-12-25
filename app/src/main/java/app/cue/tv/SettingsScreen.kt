@@ -20,10 +20,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /** The main list and its sub-pages. */
-private enum class Page { Main, Country, Services, Meta, Mode, Langs, Genres, Origins }
+private enum class Page { Main, Country, Services, Meta, Mode, Langs, Genres, Origins, Features }
 
 /**
  * Settings, laid out like Apple TV's: a context panel on the left that follows the focused row, the rows on the right.
@@ -51,6 +52,10 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
     val mode = remember(ver) { Settings.langMode }
     val langs = remember(ver) { Settings.langs }
     val meta = remember(ver) { Settings.metaLanguage }
+    val similarLookup = remember(ver) { Settings.similarLookup }
+    val youtube = remember(ver) { Settings.youtube }
+    val ctx = LocalContext.current
+    val hasYoutubeList = remember { YtSync.curated(ctx).length() > 0 }
 
     fun stored(p: Page): Set<String> = when (p) {
         Page.Services -> enabled; Page.Langs -> langs; Page.Genres -> hiddenGenres; Page.Origins -> hiddenCountries
@@ -98,9 +103,19 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
         )
         Page.Genres -> PaneInfo("Hidden genres", "Titles in these genres are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "genre", "genres"))
         Page.Origins -> PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "country", "countries"))
+        Page.Features -> PaneInfo(
+            "Optional features",
+            "What Cue may contact or read beyond the catalog, which always comes from JustWatch and, for Apple TV+, from Apple. Each one has a privacy rating.",
+        )
     }
 
     fun toggle(p: Page, key: String) { val s = sel(p); draft = if (key in s) s - key else s + key }
+
+    /** An on/off row: OK switches it in place. */
+    fun switch(key: String, label: String, on: Boolean, privacy: Privacy, body: String, set: (Boolean) -> Unit): PaneRowSpec {
+        val value = if (on) "On" else "Off"
+        return PaneRowSpec(key, label, value, info = PaneInfo(label, body, value, privacy)) { set(!on) }
+    }
 
     fun rowsFor(p: Page): List<PaneRowSpec> = when (p) {
         Page.Main -> buildList {
@@ -119,8 +134,8 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             add(PaneRowSpec(
                 Page.Mode.name, "Original language", mode.label, chevron = true,
                 info = PaneInfo(
-                    "Original language", "Filter by the language a title was made in. Languages are looked up only once you pick one, which takes a few minutes the first time.",
-                    mode.label,
+                    "Original language", "Filter by the language a title was made in. Languages are looked up only once you pick one, which takes a few minutes the first time. Wikidata gets their IMDb ids, not your choice.",
+                    mode.label, Privacy.LOW,
                 ),
             ) { open(Page.Mode, Page.Mode.name) })
             if (mode != LangMode.OFF) add(PaneRowSpec(
@@ -135,7 +150,24 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                 Page.Origins.name, "Hidden countries", summary(hiddenCountries.map { countryName(it) }.sorted(), "None"), chevron = true,
                 info = PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (hiddenCountries.isEmpty()) "None" else count(hiddenCountries.size, "country", "countries")),
             ) { open(Page.Origins, Page.Origins.name) })
+            add(PaneRowSpec(
+                Page.Features.name, "Optional features", chevron = true, info = pageInfo(Page.Features),
+            ) { open(Page.Features, Page.Features.name) })
         }
+        Page.Features -> listOf(
+            switch(
+                "similarLookup", "Look up similar titles", similarLookup, Privacy.MEDIUM,
+                "When you open a title, IMDb and JustWatch are asked for similar ones. They get its id and your internet address, but no name or account. " +
+                    "When off, similar titles are picked by genre on the TV.",
+                Settings::setSimilarLookup,
+            ),
+            switch(
+                "youtube", "YouTube series", youtube, Privacy.HIGH,
+                "Shows hand-picked series, loaded from YouTube and IMDb. Following your episode needs notification access, granted separately; what it reads stays on the TV." +
+                    if (hasYoutubeList) "" else " This build has no series list, so this changes nothing.",
+                Settings::setYoutube,
+            ),
+        )
         Page.Country -> Region.countries.map { it to countryName(it) }.sortedBy { it.second }
             .map { (code, name) -> PaneRowSpec(code, name, checked = code == country) { Settings.setCountry(code); leave() } }
         Page.Meta -> Settings.META_LANGUAGES.map { l ->

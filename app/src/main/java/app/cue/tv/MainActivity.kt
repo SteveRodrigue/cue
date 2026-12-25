@@ -71,6 +71,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             Settings.version.drop(1).collectLatest {
                 delay(250) // coalesce quick successive changes
+                MediaWatch.followSetting(app)
                 applySettings()
                 ensureLanguages()
             }
@@ -80,7 +81,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private suspend fun applySettings() {
         val c = catalog.value ?: return
         if (c.needsSync()) { refresh(); return }
-        catalog.value = withContext(Dispatchers.Default) { c.rebuild().also { taste.prepare(it); it.homeRows } }
+        // YouTube series were turned on and have never been downloaded
+        val withYoutube = withContext(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            if (!Settings.youtube || YtSync.file(app).exists()) return@withContext null
+            runCatching { YtSync.run(app) }
+            if (YtSync.file(app).exists()) Catalog.load(app) else null
+        }
+        catalog.value = withContext(Dispatchers.Default) { (withYoutube ?: c.rebuild()).also { taste.prepare(it); it.homeRows } }
         ratingsVersion.value++
     }
 
