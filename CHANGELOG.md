@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- "Watched" checkbox at the end of the open taste switch on For You, Series and Films, at the top of Explore and in Tonight: brings watched titles back. Off by default and remembered. Watched titles have a tick on their poster
+
 ## 1.0.0
 
 Initial release.
