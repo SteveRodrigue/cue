@@ -11,8 +11,8 @@ android {
         minSdk = 28
         targetSdk = 35
         // Combined test build: raise both numbers for every APK (this branch never goes upstream)
-        versionCode = 11
-        versionName = "1.0.0-dev.11"
+        versionCode = 12
+        versionName = "1.0.0-dev.12"
         // Preselection fallback for the first-run country choice: -Pcue.country=US (ISO 3166-1 alpha-2; empty = none)
         val country = (project.findProperty("cue.country") as String? ?: "").uppercase().filter { it.isLetter() }
         buildConfigField("String", "COUNTRY", "\"$country\"")

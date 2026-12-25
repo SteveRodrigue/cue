@@ -173,7 +173,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                 Page.Features.name, "Optional features", chevron = true, info = pageInfo(Page.Features),
             ) { open(Page.Features, Page.Features.name) })
         }
-        Page.Features -> listOf(
+        Page.Features -> listOfNotNull(
             switch(
                 "similarLookup", "Look up similar titles", similarLookup, Privacy.MEDIUM,
                 "When you open a title, IMDb and JustWatch are asked for similar ones. They get its id and your internet address, but no name or account. " +
@@ -186,10 +186,10 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                     "JustWatch gets your internet address but no name or account.",
                 Settings::setKeepLikes,
             ),
-            switch(
+            // Nothing to switch in a build without a series list
+            if (!hasYoutubeList) null else switch(
                 "youtube", "YouTube series", youtube, Privacy.HIGH,
-                "Shows hand-picked series, loaded from YouTube and IMDb. Following your episode needs notification access, granted separately; what it reads stays on the TV." +
-                    if (hasYoutubeList) "" else " This build has no series list, so this changes nothing.",
+                "Shows hand-picked series, loaded from YouTube and IMDb. Following your episode needs notification access, granted separately; what it reads stays on the TV.",
                 Settings::setYoutube,
             ),
         )
