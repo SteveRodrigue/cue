@@ -162,7 +162,7 @@ Open **Settings** from the left menu (gear icon, above Refresh). Values are stor
 | Optional feature | Default | Privacy impact | Effect |
 | --- | --- | --- | --- |
 | Look up similar titles | On | Medium | Opening a title asks IMDb and JustWatch for similar ones, sending the title's id. When off, opening a title contacts neither; "More like this" uses the lists already on the device and genre matching. |
-| YouTube series | Off | High | Downloads and shows the series in `youtube.json` (contacts YouTube and IMDb) and lets the episode tracker run. When off, nothing is downloaded, the series are hidden and the tracker reads nothing, even with notification access. Rated high because notification access covers every app's notifications, although Cue only reads YouTube's media session. Your episodes are kept. |
+| YouTube series | Off | High | Downloads and shows the series in `youtube.json` (contacts YouTube and IMDb) and lets the episode tracker run. When off, nothing is downloaded, the series are hidden and the tracker reads nothing, even with notification access. Rated high because notification access covers every app's notifications, although Cue only reads YouTube's media session. Your episodes are kept. Only listed when the app was built with a `youtube.json`. |
 
 If the filters hide every title, the screens say so and point back to Settings.
 
