@@ -235,12 +235,13 @@ class Taste(private val ctx: Context) {
 
     /**
      * Similar titles for the detail page: first IMDb's "More like this" list (those in [Catalog.suggested] and not
-     * hidden), topped up by genre matching if it falls short. The IMDb list is cached on the device, so no network on the second open.
+     * hidden), topped up by genre matching if it falls short. The lists are cached on the device, so no network on the second open.
+     * While [Settings.similarLookup] is off nothing is fetched: cached lists are still used, the rest is genre matching.
      */
     fun moreLike(c: Catalog, t: Title, limit: Int = 24): List<Title> {
         fun cached(key: String, fetch: () -> List<String>): List<String> =
             hist.getString(key, null)?.split(',')?.filter { it.isNotEmpty() }
-                ?: runCatching(fetch).getOrNull()?.also { hist.edit().putString(key, it.joinToString(",")).apply() }
+                ?: if (!Settings.similarLookup) emptyList() else runCatching(fetch).getOrNull()?.also { hist.edit().putString(key, it.joinToString(",")).apply() }
                 ?: emptyList()
         val byImdb = c.suggested.filter { it.imdbId != null }.associateBy { it.imdbId }
         val byId = c.suggested.associateBy { it.id }

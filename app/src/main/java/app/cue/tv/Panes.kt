@@ -59,8 +59,11 @@ import kotlinx.coroutines.delay
  * a calm context panel on the left, a list of rows on the right, the white pill as focus.
  */
 
-/** What the left pane shows: a title, a short explanation and the current value in large type. */
-internal data class PaneInfo(val title: String, val body: String, val value: String? = null)
+/** How much a feature matters for privacy, shown with its description in Settings. */
+internal enum class Privacy(val label: String) { LOW("Low"), MEDIUM("Medium"), HIGH("High") }
+
+/** What the left pane shows: a title, a short explanation, an optional privacy rating and the current value in large type. */
+internal data class PaneInfo(val title: String, val body: String, val value: String? = null, val privacy: Privacy? = null)
 
 /** One row of the right pane. [info] replaces the page-level text in the left pane while the row is focused. */
 internal class PaneRowSpec(
@@ -117,6 +120,10 @@ internal fun ContextPanel(
                 Text(i.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = K.t(38.sp, FontWeight.Bold, ls = (-0.5).sp, lh = 44.sp).copy(lineBreak = LineBreak.Heading))
                 Spacer(Modifier.height(14.dp))
                 Text(i.body, style = K.t(20.sp, color = K.Text2, lh = 30.sp))
+                if (i.privacy != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Privacy impact: ${i.privacy.label}", style = K.t(20.sp, FontWeight.SemiBold, lh = 30.sp))
+                }
                 if (i.value != null) {
                     Spacer(Modifier.height(30.dp))
                     Text(i.value, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(34.sp, FontWeight.SemiBold, lh = 40.sp).copy(lineBreak = LineBreak.Heading))

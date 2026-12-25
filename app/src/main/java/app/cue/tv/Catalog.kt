@@ -48,7 +48,7 @@ data class Built(val country: String?, val lang: String?, val providers: Set<Str
 
 /**
  * The catalog as the user sees it. [raw] is everything stored in the catalog file; [titles] is [raw] with the runtime
- * [Settings] applied (enabled services, hidden genres and countries, original-language filter). A new instance is
+ * [Settings] applied (enabled services, hidden genres and countries, original-language filter, YouTube series). A new instance is
  * created whenever those settings change, see [rebuild].
  */
 class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtShow> = emptyMap(), val version: Int = 1, val built: Built? = null) {
@@ -68,7 +68,7 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
     private val trLocale = Region.locale
 
     private fun visible(t: Title): Title? {
-        val offers = t.offers.filter { it.platform.code in cfg.providers || it.platform == Providers.YOUTUBE }
+        val offers = t.offers.filter { it.platform.code in cfg.providers || (it.platform == Providers.YOUTUBE && cfg.youtube) }
         if (offers.isEmpty()) return null
         if (t.genres.any { it in cfg.hiddenGenres }) return null
         if (cfg.hiddenCountries.isNotEmpty() && (t.mainCountry in cfg.hiddenCountries || t.countries.any { it in cfg.hiddenCountries })) return null
