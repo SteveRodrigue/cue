@@ -187,13 +187,14 @@ fun Pill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     size: Int = 15,
+    focusedScale: Float = 1.06f,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
             contentColor = if (selected) K.Text else K.Text2,
@@ -339,7 +340,7 @@ private fun formatRuntime(m: Int) = if (m >= 60) "${m / 60}h ${m % 60}m" else "$
 
 /** Info block shown over the backdrop for the focused title. */
 @Composable
-private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, width: androidx.compose.ui.unit.Dp? = null) {
+private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, width: androidx.compose.ui.unit.Dp? = null, titleWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified) {
     if (t == null) return
     Column(Modifier.width(width ?: if (compact) 620.dp else 560.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { t.platforms.forEach { PlatformTag(it) } }
@@ -347,7 +348,7 @@ private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, widt
         Text(
             t.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = K.t(if (compact) 24.sp else 30.sp, FontWeight.Bold, lh = if (compact) 28.sp else 34.sp, ls = (-0.6).sp),
-            
+            modifier = Modifier.widthIn(max = titleWidth),
         )
         Spacer(Modifier.height(6.dp))
         Text(metaLine(t), maxLines = 1, style = K.t(14.sp, FontWeight.Medium, K.Text2))
@@ -498,13 +499,19 @@ private fun RailItem(icon: ImageVector, label: String, selected: Boolean, open: 
     }
 }
 
-/** How far from your taste the recommendations go. Collapsed it shows the current mode; OK opens the three choices. */
+/**
+ * How far from your taste the recommendations go. Collapsed it shows the current mode; OK opens the three choices,
+ * with a checkbox at the end that also lists watched titles.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier = Modifier) {
+private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, showWatched: Boolean, setShowWatched: (Boolean) -> Unit, onExpanded: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) { onExpanded(expanded) }
     val reqs = remember { Mode.entries.associateWith { FocusRequester() } }
-    BackHandler(enabled = expanded) { expanded = false }
+    var onWatched by remember { mutableStateOf(false) }
+    // The current mode is the only choice that stays: focus moves there first, so it does not get lost
+    BackHandler(enabled = expanded) { runCatching { reqs.getValue(mode).requestFocus() }; expanded = false }
     Column(modifier, horizontalAlignment = Alignment.End) {
         Row(
             Modifier.onFocusChanged { if (!it.hasFocus) expanded = false }
@@ -523,9 +530,13 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier 
                     }
                 }
             }
+            if (expanded) {
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.2f)))
+                WatchedPill(showWatched, setShowWatched, Modifier.onFocusChanged { onWatched = it.isFocused })
+            }
         }
         Spacer(Modifier.height(8.dp))
-        Text((if (expanded) "How far from your taste?" else mode.hint), maxLines = 1,
+        Text(when { expanded && onWatched -> "Also list what you have watched"; expanded -> "How far from your taste?"; else -> mode.hint }, maxLines = 1,
             style = K.t(13.sp, FontWeight.Medium, K.Text).copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.9f), blurRadius = 10f)),
             modifier = Modifier.padding(end = 14.dp))
     }
@@ -533,14 +544,9 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier 
 
 /** Whether the lists also show watched titles; the choice is shared by For You, Series, Films and Explore. */
 @Composable
-private fun WatchedSwitch(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
-    ) {
-        Pill("Show watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 13) { set(!on) }
-    }
-}
+private fun WatchedPill(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier) =
+    // No growth on focus: the frame around it would cut it off
+    Pill("Watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 14, focusedScale = 1f, modifier = modifier) { set(!on) }
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -585,6 +591,8 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val rowsGroup = remember { FocusRequester() }
+    // The open taste switch reaches over the end of a long title, so the title gets shorter meanwhile
+    var choosing by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler(enabled = active && listState.firstVisibleItemIndex > 0) {
         scope.launch { listState.scrollToItem(0); delay(30); runCatching { firstCard.requestFocus() } }
@@ -592,19 +600,14 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(200.dp).padding(start = 24.dp, top = 4.dp)) {
-            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = 500.dp)
-            Column(Modifier.align(Alignment.TopEnd).padding(end = 40.dp), horizontalAlignment = Alignment.End) {
-                TasteSwitch(mode, setMode)
-                Spacer(Modifier.height(10.dp))
-                // It sits level with the left menu: Right from there still goes to the posters
-                WatchedSwitch(
-                    showWatched, setShowWatched,
-                    Modifier.focusProperties {
-                        // Fails while there are no rows on screen; the switch then takes the focus itself
-                        onEnter = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Right) runCatching { rowsGroup.requestFocus() } }
-                    }.focusGroup(),
-                )
-            }
+            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = 500.dp, titleWidth = if (choosing) 415.dp else 500.dp)
+            TasteSwitch(
+                mode, setMode, showWatched, setShowWatched, { choosing = it },
+                // Right from the left menu goes to the posters. This fails while there are none; the switch then takes the focus itself
+                Modifier.align(Alignment.TopEnd).padding(end = 40.dp).focusProperties {
+                    onEnter = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Right) runCatching { rowsGroup.requestFocus() } }
+                }.focusGroup(),
+            )
         }
         val list = rows
         // Changes together with the rows: each row then starts at its first poster, instead of leaving new ones off screen
@@ -754,8 +757,11 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, showWatched: Boolean, s
         }
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().height(150.dp).padding(start = 8.dp)) {
-                HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true)
-                WatchedSwitch(showWatched, setShowWatched, Modifier.align(Alignment.BottomEnd).padding(end = 44.dp))
+                HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true, width = 460.dp)
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(end = 44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
+                ) { WatchedPill(showWatched, setShowWatched) }
             }
             Text(
                 results?.let { NumberFormat.getIntegerInstance(Locale.US).format(it.size) + " titles" } ?: "…",

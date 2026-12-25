@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- "Show watched" switch at the top of For You, Series, Films and Explore: brings watched titles back into the lists. Off by default and remembered. Watched titles have a tick on their poster
+- "Watched" checkbox at the end of the open taste switch on For You, Series and Films, and at the top of Explore: brings watched titles back into the lists. Off by default and remembered. Watched titles have a tick on their poster
 
 ## 1.0.0
 
