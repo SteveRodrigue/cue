@@ -1231,7 +1231,9 @@ private fun QuickMenu(vm: AppVm, t: Title) {
     }
 }
 
-/** "Tonight?": pick a mood and length to get the 3 best-fitting movies; Shuffle shows the next three. */
+private const val TONIGHT_COLUMNS = 3
+
+/** "Tonight?": pick a mood and length to get the best-fitting movies, [Settings.tonightPicks] at a time; Shuffle shows the next ones. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -> Unit) {
@@ -1244,7 +1246,8 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
             vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null })
         }
     }
-    val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(3, p.size)).map { p[(page * 3 + it) % p.size] } } ?: emptyList()
+    val count = Settings.tonightPicks
+    val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(count, p.size)).map { p[(page * count + it) % p.size] } } ?: emptyList()
     val first = remember { FocusRequester() }
     BackHandler(enabled = active) { vm.tonight.value = false }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
@@ -1266,33 +1269,40 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
             Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Any length", "Under 1h 45m", "Under 2h 15m").forEachIndexed { i, l -> Pill(l, selected = len == i, size = 13) { len = i; page = 0 } }
                 Spacer(Modifier.width(18.dp))
-                if ((pool?.size ?: 0) > 3) Pill("Shuffle", size = 13) { page++ }
+                if ((pool?.size ?: 0) > count) Pill("Shuffle", size = 13) { page++ }
             }
             Spacer(Modifier.height(16.dp))
             when {
                 pool == null -> Text("Picking…", style = K.t(15.sp, color = K.Text3))
                 picks.isEmpty() -> Text("Nothing fits this mood and length. Try another.", style = K.t(15.sp, color = K.Text2))
-                else -> Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    picks.forEach { t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f)) { open(t) } } }
+                count == TONIGHT_COLUMNS -> Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    picks.forEachIndexed { i, t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f).leftEdge(i == 0)) { open(t) } } }
+                }
+                // Rows share the height that is left, so every film is visible without scrolling
+                else -> Column(Modifier.weight(1f).padding(bottom = 24.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val rows = count / TONIGHT_COLUMNS
+                    repeat(rows) { r ->
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            repeat(TONIGHT_COLUMNS) { col ->
+                                val t = picks.getOrNull(r * TONIGHT_COLUMNS + col)
+                                if (t == null) Spacer(Modifier.weight(1f))
+                                else androidx.compose.runtime.key(t.id) { TonightSmallCard(t, Modifier.weight(1f).fillMaxHeight().leftEdge(col == 0), withDescription = rows == 2) { open(t) } }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** Left stays on the first card of a row instead of jumping up to "Back". */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.leftEdge(first: Boolean): Modifier = if (first) this.focusProperties { left = FocusRequester.Cancel } else this
+
 @Composable
 private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
-    val quick = LocalQuick.current
-    Surface(
-        onClick = onClick, onLongClick = { quick(t) }, modifier = modifier,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Black.copy(alpha = 0.35f), contentColor = K.Text,
-            focusedContainerColor = Color.White.copy(alpha = 0.16f), focusedContentColor = K.Text,
-        ),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(elevationColor = Color.Black.copy(alpha = 0.8f), elevation = 16.dp)),
-    ) {
+    TonightSurface(t, modifier, onClick) {
         Column {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(640, 360).build(),
@@ -1311,6 +1321,45 @@ private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
                 Text(t.description ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(13.sp, color = K.Text2, lh = 19.sp))
             }
         }
+    }
+}
+
+/** Tonight's card when more than one row is shown: the poster beside the text. */
+@Composable
+private fun TonightSmallCard(t: Title, modifier: Modifier, withDescription: Boolean, onClick: () -> Unit) {
+    TonightSurface(t, modifier, onClick) {
+        Row {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(t.poster ?: t.backdrop).size(240, 360).build(),
+                contentDescription = t.title, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f),
+            )
+            Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+                t.platforms.firstOrNull()?.let { PlatformTag(it) }
+                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(15.sp, FontWeight.Bold))
+                Text(metaLine(t), maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(11.sp, color = K.Text2))
+                Scores(t)
+                if (withDescription) Text(t.description ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(12.sp, color = K.Text2, lh = 16.sp))
+            }
+        }
+    }
+}
+
+/** The focusable frame both Tonight cards share. */
+@Composable
+private fun TonightSurface(t: Title, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val quick = LocalQuick.current
+    Surface(
+        onClick = onClick, onLongClick = { quick(t) }, modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Black.copy(alpha = 0.35f), contentColor = K.Text,
+            focusedContainerColor = Color.White.copy(alpha = 0.16f), focusedContentColor = K.Text,
+        ),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(elevationColor = Color.Black.copy(alpha = 0.8f), elevation = 16.dp)),
+    ) {
+        content()
     }
 }
 

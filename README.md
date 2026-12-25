@@ -50,7 +50,7 @@ Cue builds one browsable catalog of what is available on the streaming services 
 - A taste profile with three distances (Spot on, Nearby, Far out), built from your in-app ratings and an optional imported history
 - "More like this" on every title (IMDb and JustWatch similarity), "Best in <genre>" rows ordered by your taste, and genre collections
 - Hold OK on any poster for quick marks (watched, watching, my list, loved it, not for me)
-- "Tonight": pick a mood and a length, get three fitting movies
+- "Tonight": pick a mood and a length, get three fitting movies (or six or nine, see Settings)
 - Explore with filters (platform, genre, country, year, runtime, minimum IMDb and Rotten Tomatoes score) and search by title, cast or director
 - Continue watching, My list, "Not for me" and watched marks
 - In-app Settings: country, services, metadata language, original-language filter, hidden genres and countries, switches for optional features
@@ -157,12 +157,13 @@ Open **Settings** from the left menu (gear icon, above Refresh). Values are stor
 | Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue looks it up on Wikidata (matched by IMDb id) **only when you turn this filter on** (and on later refreshes only while it is on), for titles whose language is not cached yet; Settings shows "Looking up languages…" while it runs. Without a cached language it falls back to the main language of the production country. Titles with an unknown language are never filtered out. |
 | Hidden genres | Genres removed everywhere (rows, Explore, Search, recommendations, Tonight). Default: Kids & Family, Animation, Music & Musical. |
 | Hidden countries of origin | Production countries removed everywhere. Empty by default. |
-| Optional features | On/off switches, each with a description and a privacy rating (below). |
+| Optional features | Switches and choices, each with a description and a privacy rating (below). |
 
 | Optional feature | Default | Privacy impact | Effect |
 | --- | --- | --- | --- |
 | Look up similar titles | On | Medium | Opening a title asks IMDb and JustWatch for similar ones, sending the title's id. When off, opening a title contacts neither; "More like this" uses the lists already on the device and genre matching. |
 | YouTube series | Off | High | Downloads and shows the series in `youtube.json` (contacts YouTube and IMDb) and lets the episode tracker run. When off, nothing is downloaded, the series are hidden and the tracker reads nothing, even with notification access. Rated high because notification access covers every app's notifications, although Cue only reads YouTube's media session. Your episodes are kept. Only listed when the app was built with a `youtube.json`. |
+| Films on Tonight | 3 | None | How many films "Tonight" shows at once: 3, 6 or 9. With 6 or 9 the cards are smaller, so they all fit on one screen. |
 
 If the filters hide every title, the screens say so and point back to Settings.
 
