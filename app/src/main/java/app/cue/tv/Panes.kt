@@ -60,7 +60,7 @@ import kotlinx.coroutines.delay
  */
 
 /** How much a feature matters for privacy, shown with its description in Settings. */
-internal enum class Privacy(val label: String) { LOW("Low"), MEDIUM("Medium"), HIGH("High") }
+internal enum class Privacy(val label: String) { NONE("None"), LOW("Low"), MEDIUM("Medium"), HIGH("High") }
 
 /** What the left pane shows: a title, a short explanation, an optional privacy rating and the current value in large type. */
 internal data class PaneInfo(val title: String, val body: String, val value: String? = null, val privacy: Privacy? = null)

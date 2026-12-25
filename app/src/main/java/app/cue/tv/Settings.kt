@@ -39,6 +39,8 @@ object Settings {
 
     /** Metadata languages offered in the app (JustWatch `language` argument). */
     val META_LANGUAGES = listOf("en", "tr", "de", "fr", "es", "it", "nl")
+    /** Choices for the number of films on Tonight; the first is the default. */
+    val TONIGHT_PICKS = listOf(3, 6, 9)
 
     /**
      * Original languages offered by the filter before anything has been looked up, so a language can be picked first
@@ -67,6 +69,7 @@ object Settings {
     @Volatile private var keepLikesValue: Boolean = false
     @Volatile private var similarLookupValue = true
     @Volatile private var youtubeValue = false
+    @Volatile private var tonightPicksValue = TONIGHT_PICKS.first()
     /** Country -> explicitly chosen provider codes. Countries without an entry use the build override or the default list. */
     @Volatile private var setupDoneValue = false
     @Volatile private var providerChoices: Map<String, Set<String>> = emptyMap()
@@ -87,6 +90,7 @@ object Settings {
         keepLikesValue = p.getBoolean("keepLikes", false)
         similarLookupValue = p.getBoolean("similarLookup", true)
         youtubeValue = p.getBoolean("youtube", false)
+        tonightPicksValue = p.getInt("tonightPicks", 0).takeIf { it in TONIGHT_PICKS } ?: TONIGHT_PICKS.first()
         setupDoneValue = p.getBoolean("setupDone", false)
         providerChoices = p.all.entries
             .filter { it.key.startsWith("providers.") }
@@ -151,6 +155,8 @@ object Settings {
     val similarLookup: Boolean get() = similarLookupValue
     /** Whether the curated YouTube series are downloaded and shown, and [MediaWatch] may follow their episodes. */
     val youtube: Boolean get() = youtubeValue
+    /** How many films Tonight shows at once, one of [TONIGHT_PICKS]. */
+    val tonightPicks: Int get() = tonightPicksValue
 
     /** Provider codes enabled for [country]: the user's choice, else the `cue.providers` build override (build country only), else the country default. */
     fun enabledCodes(country: String = countryValue): Set<String> {
@@ -255,5 +261,11 @@ object Settings {
         if (on == youtubeValue) return
         youtubeValue = on
         commit { putBoolean("youtube", on) }
+    }
+
+    fun setTonightPicks(n: Int) {
+        if (n == tonightPicksValue || n !in TONIGHT_PICKS) return
+        tonightPicksValue = n
+        commit { putInt("tonightPicks", n) }
     }
 }
