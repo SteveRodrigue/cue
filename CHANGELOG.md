@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Settings: "Keep likes on the TV" stops sending liked titles to JustWatch; suggestions then rely on genre. Off by default
+
 ## 1.0.0
 
 Initial release.
