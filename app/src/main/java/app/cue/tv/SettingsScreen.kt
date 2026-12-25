@@ -92,7 +92,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             count(sel(p).size, "service", "services"),
         )
         Page.Rating -> PaneInfo(
-            "Minimum IMDb rating", "For You, Series, Films and Tonight only show titles rated at least this high; unrated ones are left out. Explore and Search still show everything.",
+            "Minimum IMDb rating", "For You, Series, Films, Tonight and \"More like this\" only show titles rated at least this high; unrated ones are left out. Explore and Search still show everything.",
             minImdbLabel(minImdb),
         )
         Page.Tomatoes -> PaneInfo(
