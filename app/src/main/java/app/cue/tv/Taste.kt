@@ -234,16 +234,16 @@ class Taste(private val ctx: Context) {
     fun isHidden(t: Title, withWatched: Boolean = false): Boolean = (!withWatched && isWatched(t)) || rating(t) == -1
 
     /**
-     * Similar titles for the detail page: first IMDb's "More like this" list (those in the catalog and not hidden),
-     * topped up by genre matching if it falls short. The IMDb list is cached on the device, so no network on the second open.
+     * Similar titles for the detail page: first IMDb's "More like this" list (those in [Catalog.suggested] and not
+     * hidden), topped up by genre matching if it falls short. The IMDb list is cached on the device, so no network on the second open.
      */
     fun moreLike(c: Catalog, t: Title, limit: Int = 24): List<Title> {
         fun cached(key: String, fetch: () -> List<String>): List<String> =
             hist.getString(key, null)?.split(',')?.filter { it.isNotEmpty() }
                 ?: runCatching(fetch).getOrNull()?.also { hist.edit().putString(key, it.joinToString(",")).apply() }
                 ?: emptyList()
-        val byImdb = c.titles.filter { it.imdbId != null }.associateBy { it.imdbId }
-        val byId = c.titles.associateBy { it.id }
+        val byImdb = c.suggested.filter { it.imdbId != null }.associateBy { it.imdbId }
+        val byId = c.suggested.associateBy { it.id }
         val imdb = t.imdbId?.let { id -> cached("ims:$id") { Sync.imdbSimilar(id) }.mapNotNull { byImdb[it] } } ?: emptyList()
         val jw = cached("jws:${Sync.similarTag()}:${t.id}") { Sync.jwSimilar(t.id) }.mapNotNull { byId[it] }
         // Titles present in both sources first; then alternate one IMDb, one JustWatch
@@ -259,7 +259,7 @@ class Taste(private val ctx: Context) {
 
     private fun genreLike(c: Catalog, t: Title, limit: Int): List<Title> {
         val g = t.genres.toSet(); if (g.isEmpty()) return emptyList()
-        return c.titles.asSequence()
+        return c.suggested.asSequence()
             .filter { it.id != t.id && it.isShow == t.isShow && !isHidden(it) && (it.imdbVotes ?: 0) >= 2000 }
             .filter { o -> "Animation" in g || "Animation" !in o.genres }
             .filter { o -> o.genres.none { it in c.blockedGenres } }
