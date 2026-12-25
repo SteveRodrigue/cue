@@ -247,6 +247,9 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
 /** Opens a title in the matching streaming app; falls back to opening the app itself. */
 object Launcher {
     private val YT_PKG = checkNotNull(Providers.YOUTUBE.androidPkg)
+    private val NETFLIX_HOST = Regex("""(.+\.)?netflix\.com""")
+    /** app.primevideo.com, or watch.amazon.com, .co.uk, .de... depending on the country */
+    private val PRIME_HOST = Regex("""(.+\.)?primevideo\.com|watch\.amazon\.(com|[a-z]{2}|com?\.[a-z]{2})""")
 
     /** Trailer: searches the YouTube app for "<title> <year> official trailer". */
     fun trailer(ctx: Context, t: Title) {
@@ -285,13 +288,14 @@ object Launcher {
                             .putExtra("source", "30")
                             .addFlags(0x10800000)
                     )
-                    offer.deeplink?.let { parse(it)?.let(::add) }
+                    if (pkg != null) offer.deeplink?.let { parseOwn(it, pkg, NETFLIX_HOST)?.let(::add) }
                 }
-                Providers.PRIME.code -> {
+                Providers.PRIME.code -> if (pkg != null) {
                     // watch?gti= starts playback directly; detail?gti= opens the title page
-                    val gti = offer.deeplink?.substringAfter("gti=", "")?.substringBefore("&")
-                    if (!gti.isNullOrEmpty() && pkg != null) add(view("https://app.primevideo.com/detail?gti=$gti", pkg))
-                    offer.deeplink?.let { parse(it)?.let(::add) }
+                    val link = offer.deeplink?.let { parseOwn(it, pkg, PRIME_HOST) }
+                    val gti = link?.data?.getQueryParameter("gti")
+                    if (!gti.isNullOrEmpty()) add(view("https://app.primevideo.com/detail?gti=${Uri.encode(gti)}", pkg))
+                    link?.let(::add)
                 }
                 Providers.HBO.code -> offer.webUrl?.let { w ->
                     val path = w.substringAfter("hbomax.com", "").replace(Regex("^/[a-z]{2}/[a-z]{2}"), "")
@@ -324,14 +328,24 @@ object Launcher {
     }
 
     /**
-     * A JustWatch deep link that is safe to launch for a service without special handling: it must parse as a VIEW
-     * intent and must not carry an explicit component or selector (the data comes from a remote service).
+     * A JustWatch deep link that is safe to launch: it must parse as a VIEW intent and must not carry an explicit
+     * component or selector (the data comes from a remote service).
      */
     private fun parseSuitable(dl: String): Intent? {
         val i = parse(dl) ?: return null
         val action = i.action
         if ((action != null && action != Intent.ACTION_VIEW) || i.data == null || i.component != null || i.selector != null) return null
         return i
+    }
+
+    /**
+     * A deep link that also has to be an https link to one of the service's own [hosts], and that can only be opened by
+     * the service's app [pkg]: a link naming another app is dropped.
+     */
+    private fun parseOwn(dl: String, pkg: String, hosts: Regex): Intent? {
+        val i = parseSuitable(dl) ?: return null
+        if (i.scheme != "https" || i.data?.host?.matches(hosts) != true || (i.`package` != null && i.`package` != pkg)) return null
+        return i.setPackage(pkg)
     }
 
     private fun view(url: String, pkg: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg)
