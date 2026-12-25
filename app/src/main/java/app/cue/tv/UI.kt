@@ -184,13 +184,14 @@ fun Pill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     size: Int = 15,
+    focusedScale: Float = 1.06f,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
             contentColor = if (selected) K.Text else K.Text2,
@@ -507,7 +508,8 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier 
             // The current mode stays in place when the choices open, so focus never jumps away
             Mode.entries.filter { expanded || it == mode }.forEach { m ->
                 androidx.compose.runtime.key(m) {
-                    Pill(m.label, selected = expanded && m == mode, size = 14, modifier = Modifier.focusRequester(reqs.getValue(m))) {
+                    // No growth on focus: the frame around the choices would cut it off
+                    Pill(m.label, selected = expanded && m == mode, size = 14, focusedScale = 1f, modifier = Modifier.focusRequester(reqs.getValue(m))) {
                         if (!expanded) expanded = true else { setMode(m); expanded = false }
                     }
                 }
