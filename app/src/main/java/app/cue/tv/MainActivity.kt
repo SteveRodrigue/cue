@@ -175,6 +175,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** Quick-mark menu opened by long-pressing a card. */
     val quick = MutableStateFlow<Title?>(null)
     fun setListed(t: Title, on: Boolean) { taste.setListed(t, on); ratingsVersion.value++ }
+    /** Whether the lists and Tonight also show watched titles */
+    val showWatched = MutableStateFlow(taste.showWatched)
+    fun setShowWatched(on: Boolean) { taste.showWatched = on; showWatched.value = on }
     /** Whether the "Tonight" dialog is open */
     val tonight = MutableStateFlow(false)
     fun drop(t: Title) { taste.dropFromWatching(t); ratingsVersion.value++ }

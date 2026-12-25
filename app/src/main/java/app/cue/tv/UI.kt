@@ -266,7 +266,7 @@ fun PosterCard(
                     }
                 }
                 Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (watched) CardBadge { Image(Icons.Outlined.Check, "Watched", Modifier.size(14.dp), colorFilter = ColorFilter.tint(K.Text)) }
+                    if (watched) WatchedBadge()
                     if (myRating != null) CardBadge { Image(if (myRating < 0) ThumbDown else ThumbUp, null, Modifier.size(12.dp)) }
                 }
             }
@@ -283,6 +283,9 @@ fun PosterCard(
 private fun CardBadge(content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center, content = content)
 }
+
+@Composable
+private fun WatchedBadge() = CardBadge { Image(Icons.Outlined.Check, "Watched", Modifier.size(14.dp), colorFilter = ColorFilter.tint(K.Text)) }
 
 /**
  * The focused title's backdrop fills the screen; the text side and bottom fade into the background.
@@ -396,8 +399,8 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
     Box(Modifier.fillMaxSize()) {
         if (tab != Tab.SEARCH && tab != Tab.SETTINGS) Backdrop(hero, heightFraction = if (tab.isBrowse) 0.72f else 0.5f, dim = if (tab == Tab.EXPLORE) 0.35f else 0f)
         var mode by remember { mutableStateOf(vm.taste.mode) }
-        var showWatched by remember { mutableStateOf(vm.taste.showWatched) }
-        val setShowWatched = { on: Boolean -> showWatched = on; vm.taste.showWatched = on }
+        val showWatched by vm.showWatched.collectAsState()
+        val setShowWatched = { on: Boolean -> vm.setShowWatched(on) }
         Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 22.dp).clipToBounds()) {
             when (tab) {
                 Tab.FOR_YOU, Tab.SERIES, Tab.FILMS -> androidx.compose.runtime.key(tab) {
@@ -542,11 +545,11 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, showWatched: Boolea
     }
 }
 
-/** Whether the lists also show watched titles; the choice is shared by For You, Series, Films and Explore. */
+/** Whether the lists also show watched titles; the choice is shared by For You, Series, Films, Explore and Tonight. */
 @Composable
-private fun WatchedPill(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier) =
+private fun WatchedPill(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier, size: Int = 14) =
     // No growth on focus: the frame around it would cut it off
-    Pill("Watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 14, focusedScale = 1f, modifier = modifier) { set(!on) }
+    Pill("Watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = size, focusedScale = 1f, modifier = modifier) { set(!on) }
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -655,7 +658,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                                 ) { open(t) }
                             } else itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 PosterCard(
-                                    t, vm.taste.rating(t), vm.taste.isWatched(t),
+                                    t, remember(ver) { vm.taste.rating(t) }, remember(ver) { vm.taste.isWatched(t) },
                                     modifier = (if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
                                         .then(if (atRestore(ii)) Modifier.focusRequester(restore) else Modifier),
                                     onFocus = track(ii),
@@ -786,7 +789,7 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, showWatched: Boolean, s
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                itemsIndexed(list, key = { _, t -> t.id }) { _, t -> PosterCard(t, vm.taste.rating(t), vm.taste.isWatched(t), onFocus = onFocus) { open(t) } }
+                itemsIndexed(list, key = { _, t -> t.id }) { _, t -> PosterCard(t, remember(ver) { vm.taste.rating(t) }, remember(ver) { vm.taste.isWatched(t) }, onFocus = onFocus) { open(t) } }
             }
             }
         }
@@ -1055,7 +1058,7 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open
                 Text("More like this", style = K.t(16.sp, FontWeight.SemiBold))
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(end = 40.dp)) {
-                    items(similar, key = { it.id }) { s -> PosterCard(s, vm.taste.rating(s), vm.taste.isWatched(s)) { open(s) } }
+                    items(similar, key = { it.id }) { s -> PosterCard(s, remember(ver) { vm.taste.rating(s) }, remember(ver) { vm.taste.isWatched(s) }) { open(s) } }
                 }
             }
         }
@@ -1291,9 +1294,10 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     var len by rememberSaveable { mutableStateOf(0) } // 0 any, 1 ≤105, 2 ≤135
     var page by rememberSaveable { mutableStateOf(0) }
     val ver by vm.ratingsVersion.collectAsState()
-    val pool by produceState<List<Title>?>(null, mood, len, ver) {
+    val showWatched by vm.showWatched.collectAsState()
+    val pool by produceState<List<Title>?>(null, mood, len, ver, showWatched) {
         value = withContext(Dispatchers.Default) {
-            vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null })
+            vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null }, showWatched)
         }
     }
     val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(3, p.size)).map { p[(page * 3 + it) % p.size] } } ?: emptyList()
@@ -1319,13 +1323,15 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
                 listOf("Any length", "Under 1h 45m", "Under 2h 15m").forEachIndexed { i, l -> Pill(l, selected = len == i, size = 13) { len = i; page = 0 } }
                 Spacer(Modifier.width(18.dp))
                 if ((pool?.size ?: 0) > 3) Pill("Shuffle", size = 13) { page++ }
+                Spacer(Modifier.weight(1f))
+                WatchedPill(showWatched, { vm.setShowWatched(it); page = 0 }, size = 13)
             }
             Spacer(Modifier.height(16.dp))
             when {
                 pool == null -> Text("Picking…", style = K.t(15.sp, color = K.Text3))
                 picks.isEmpty() -> Text("Nothing fits this mood and length. Try another.", style = K.t(15.sp, color = K.Text2))
                 else -> Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    picks.forEach { t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f)) { open(t) } } }
+                    picks.forEach { t -> androidx.compose.runtime.key(t.id) { TonightCard(t, remember(ver) { vm.taste.isWatched(t) }, Modifier.weight(1f)) { open(t) } } }
                 }
             }
         }
@@ -1333,7 +1339,7 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
 }
 
 @Composable
-private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
+private fun TonightCard(t: Title, watched: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val quick = LocalQuick.current
     Surface(
         onClick = onClick, onLongClick = { quick(t) }, modifier = modifier,
@@ -1346,11 +1352,14 @@ private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
         glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(elevationColor = Color.Black.copy(alpha = 0.8f), elevation = 16.dp)),
     ) {
         Column {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(640, 360).build(),
-                contentDescription = t.title, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(2.1f),
-            )
+            Box {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(640, 360).build(),
+                    contentDescription = t.title, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(2.1f),
+                )
+                if (watched) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { WatchedBadge() }
+            }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { t.platforms.take(2).forEach { PlatformTag(it) } }
                 Spacer(Modifier.height(4.dp))

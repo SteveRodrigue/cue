@@ -19,7 +19,7 @@ Most apps recommend more of the same. Cue lets you decide how far from your tast
 
 The switch sits at the top right of For You, Series and Films. Collapsed, it shows the current distance; press OK to open the three choices. The rows made for you and every "Best in <genre>" row follow it.
 
-The **Watched** checkbox at the end of the open switch, and at the top of Explore, brings watched titles back into the lists, with a tick on their posters. It is off by default and remembered.
+The **Watched** checkbox at the end of the open switch, at the top of Explore and in Tonight, brings watched titles back, with a tick on their posters. It is off by default and remembered.
 
 ## How Cue learns your taste
 

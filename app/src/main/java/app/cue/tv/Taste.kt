@@ -36,7 +36,7 @@ class Taste(private val ctx: Context) {
         get() = runCatching { Mode.valueOf(prefs.getString("_mode", "SAME")!!) }.getOrDefault(Mode.SAME)
         set(v) { prefs.edit().putString("_mode", v.name).apply() }
 
-    /** Whether For You, Series, Films and Explore also list watched titles. */
+    /** Whether For You, Series, Films, Explore and Tonight also show watched titles. */
     var showWatched: Boolean
         get() = prefs.getBoolean("_showWatched", false)
         set(v) { prefs.edit().putBoolean("_showWatched", v).apply() }
@@ -342,8 +342,8 @@ class Taste(private val ctx: Context) {
     }
 
     /** Tonight: movies by mood and length; the top 36 candidates by taste fit. */
-    fun tonight(c: Catalog, mood: Mood, maxMinutes: Int?): List<Title> =
-        recommendations(c, limit = 4000, mode = Mode.SAME).asSequence()
+    fun tonight(c: Catalog, mood: Mood, maxMinutes: Int?, withWatched: Boolean = false): List<Title> =
+        recommendations(c, limit = 4000, mode = Mode.SAME, withWatched = withWatched).asSequence()
             .filter { !it.isShow && (it.imdb ?: 0.0) >= 6.6 && (it.runtime ?: 0) >= 70 }
             .filter { maxMinutes == null || (it.runtime ?: 999) <= maxMinutes }
             .filter { mood.fits(it) }
