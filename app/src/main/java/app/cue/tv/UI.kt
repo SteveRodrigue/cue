@@ -1369,12 +1369,12 @@ private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.Stat
                 Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(22.sp, FontWeight.Bold))
                 Spacer(Modifier.height(12.dp))
                 AnswerButton(if (watched) "✓  Watched" else "Watched", Modifier.focusRequester(first)) { vm.setWatched(t, !watched); close() }
-                if (watching) AnswerButton("Remove from $CONTINUE") { vm.drop(t); close() }
-                else if (t.isShow) AnswerButton("Watching") { vm.setWatching(t, true); close() }
+                if (t.isShow && !watching) AnswerButton("Watching") { vm.setWatching(t, true); close() }
                 val listed = remember(ver, t.id) { vm.taste.isListed(t) }
                 if (!watched) AnswerButton(if (listed) "✓  In my list" else "Add to my list") { vm.setListed(t, !listed); close() }
                 AnswerButton(if (my == 2) "✓  Loved it" else "Loved it") { vm.rate(t, if (my == 2) null else 2); close() }
                 AnswerButton(if (my == -1) "✓  Not for me" else "Not for me") { vm.rate(t, if (my == -1) null else -1); close() }
+                if (watching) AnswerButton("Remove from $CONTINUE") { vm.drop(t); close() }
             }
         }
     }
