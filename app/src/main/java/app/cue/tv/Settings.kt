@@ -63,6 +63,7 @@ object Settings {
     @Volatile private var langsValue: Set<String> = emptySet()
     @Volatile private var minImdbValue: Double = 0.0
     @Volatile private var minRtValue: Int = 0
+    @Volatile private var keepLikesValue: Boolean = false
     /** Country -> explicitly chosen provider codes. Countries without an entry use the build override or the default list. */
     @Volatile private var setupDoneValue = false
     @Volatile private var providerChoices: Map<String, Set<String>> = emptyMap()
@@ -80,6 +81,7 @@ object Settings {
         p.getStringSet("langs", null)?.let { langsValue = it.toSet() }
         p.getFloat("minImdb", 0f).toDouble().takeIf { it in MIN_IMDB_CHOICES }?.let { minImdbValue = it }
         p.getInt("minRt", 0).takeIf { it in MIN_RT_CHOICES }?.let { minRtValue = it }
+        keepLikesValue = p.getBoolean("keepLikes", false)
         setupDoneValue = p.getBoolean("setupDone", false)
         providerChoices = p.all.entries
             .filter { it.key.startsWith("providers.") }
@@ -138,6 +140,8 @@ object Settings {
     val minImdb: Double get() = minImdbValue
     /** Lowest Rotten Tomatoes score a title needs to be suggested, on top of [minImdb]; 0 means any. */
     val minRt: Int get() = minRtValue
+    /** Whether liked titles stay on the device: they are not looked up on JustWatch, and suggestions rely on genre. */
+    val keepLikes: Boolean get() = keepLikesValue
 
     /** Provider codes enabled for [country]: the user's choice, else the `cue.providers` build override (build country only), else the country default. */
     fun enabledCodes(country: String = countryValue): Set<String> {
@@ -218,6 +222,12 @@ object Settings {
         if (v == minRtValue || v !in MIN_RT_CHOICES) return
         minRtValue = v
         commit { putInt("minRt", v) }
+    }
+
+    fun setKeepLikes(on: Boolean) {
+        if (on == keepLikesValue) return
+        keepLikesValue = on
+        commit { putBoolean("keepLikes", on) }
     }
 
     fun setLangs(l: Set<String>) {

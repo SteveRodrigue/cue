@@ -8,14 +8,14 @@ Single-module Android app (`app/`), package `app.cue.tv`. Kotlin, Jetpack Compos
 | --- | --- |
 | `App.kt` | `Application`; configures the Coil image loader (memory and disk cache). |
 | `Region.kt` | Region values derived from the current country: Apple storefront id, Accept-Language, locale. |
-| `Settings.kt` | Runtime settings in SharedPreferences (country, services, metadata language, minimum IMDb rating and Rotten Tomatoes score, genre/country/language filters) with a version `StateFlow`; first-run state (`setupDone`) and preselection (device country/language; build properties are only fallbacks). |
+| `Settings.kt` | Runtime settings in SharedPreferences (country, services, metadata language, minimum IMDb rating and Rotten Tomatoes score, genre/country/language filters, keeping likes on the device) with a version `StateFlow`; first-run state (`setupDone`) and preselection (device country/language; build properties are only fallbacks). |
 | `Providers.kt` | `Provider` data class, the provider registry and the per-country available/default service lists. |
 | `SettingsScreen.kt` | The Settings page: two-pane layout (context panel + rows) with sub-pages instead of dialogs. |
 | `SetupScreen.kt` | First-run flow (country, services, "Build my library"); nothing is downloaded before it ends. |
 | `Panes.kt` | Shared two-pane components: context panel, row list, row. |
 | `Languages.kt` | On-demand original-language lookup (Wikidata) with a device cache (`languages.json`), applied to titles when the catalog loads. |
 | `Model.kt` | `Offer`, `Title` and JSON (de)serialisation; main-country heuristics. |
-| `Sync.kt` | Fetches the catalog from JustWatch (GraphQL, per enabled provider) and Apple TV (web API), looks up original languages via `Languages` only while an original-language filter is active, builds the similarity data for taste seeds (none on a fresh install; the detail page fetches similar titles lazily and caches them), writes `catalog.json`. |
+| `Sync.kt` | Fetches the catalog from JustWatch (GraphQL, per enabled provider) and Apple TV (web API), looks up original languages via `Languages` only while an original-language filter is active, builds the similarity data for taste seeds (none on a fresh install or while "Keep likes on the TV" is on; the detail page fetches similar titles lazily and caches them), writes `catalog.json`. |
 | `YtSync.kt` | Builds the optional curated YouTube catalog from `assets/youtube.json` into `youtube_catalog.json`. |
 | `Catalog.kt` | Loads `catalog.json` and the YouTube catalog; applies the Settings filters (a new `Catalog` view is built when they change); ordering, filtering, search, home rows; `Launcher` opens titles in the streaming apps. |
 | `Taste.kt` | Taste model: optional `taste.json`, in-app ratings, watch state, similarity, scoring and personal rows. |

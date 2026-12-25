@@ -161,6 +161,7 @@ Open **Settings** from the left menu (gear icon, above Refresh). Values are stor
 | Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue looks it up on Wikidata (matched by IMDb id) **only when you turn this filter on** (and on later refreshes only while it is on), for titles whose language is not cached yet; Settings shows "Looking up languages…" while it runs. Without a cached language it falls back to the main language of the production country. Titles with an unknown language are never filtered out. |
 | Hidden genres | Genres removed everywhere (rows, Explore, Search, recommendations, Tonight). Default: Kids & Family, Animation, Music & Musical. |
 | Hidden countries of origin | Production countries removed everywhere. Empty by default. |
+| Keep likes on the TV | When on, titles you liked or loved are not sent to JustWatch during the catalog refresh, and Nearby goes by genre instead of similar titles. Your marks still shape the suggestions, on the device. Opening a title still looks up similar ones on IMDb and JustWatch, liked or not. The privacy gain is small: even when this is off, Cue never logs in to JustWatch, so likes reach it with your IP address but no name or account. After turning it off, similar titles are updated at the next refresh. Default: off. |
 
 If the filters hide every title, the screens say so and point back to Settings.
 
@@ -204,7 +205,7 @@ It only reads YouTube's media session locally (title and playback position) to a
 
 ## Privacy
 
-Cue has no analytics, no accounts and no telemetry. Nothing leaves the device except the catalog requests to the data sources above. Those requests carry title IDs (for example to look up similar titles for the ones you liked or open), never account or personal data. Ratings, watch history and taste data are stored locally in the app's private storage.
+Cue has no analytics, no accounts and no telemetry. Nothing leaves the device except the catalog requests to the data sources above. Those requests carry title IDs (for example to look up similar titles for the ones you liked or open; **Keep likes on the TV** in Settings stops the lookup for liked titles), never account or personal data. Ratings, watch history and taste data are stored locally in the app's private storage.
 
 ## Contributing
 

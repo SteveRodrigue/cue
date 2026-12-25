@@ -259,8 +259,9 @@ object Sync {
         return (0 until edges.length()).map { edges.getJSONObject(it).getJSONObject("node").getString("id") }
     }
 
-    /** "Similar" titles of the liked ones -> similar.json (id -> score) */
+    /** "Similar" titles of the liked ones -> similar.json (id -> score). Asks nothing while [Settings.keepLikes] is on. */
     fun buildSimilar(ctx: Context, country: String, lang: String, enabled: List<Provider>) {
+        if (Settings.keepLikes) return
         val seeds = Taste(ctx).seedIds().entries.sortedByDescending { it.value }.take(60)
         val packages = similarPackages(country, enabled)
         if (seeds.isEmpty() || packages.isEmpty()) return
@@ -268,6 +269,7 @@ object Sync {
         val score = HashMap<String, Double>()
         val bySeed = JSONObject() // For "Because you liked X" rows: seed -> {t: title, ids: [...]}
         seeds.forEach { (id, w) ->
+            if (Settings.keepLikes) return // turned on while this runs
             runCatching {
                 val node = jw(query, JSONObject().put("id", id)).optJSONObject("node") ?: return@runCatching
                 val edges = node.optJSONObject("similarTitlesV2")?.optJSONArray("edges") ?: return@runCatching

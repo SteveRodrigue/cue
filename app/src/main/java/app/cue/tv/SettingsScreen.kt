@@ -53,6 +53,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
     val meta = remember(ver) { Settings.metaLanguage }
     val minImdb = remember(ver) { Settings.minImdb }
     val minRt = remember(ver) { Settings.minRt }
+    val keepLikes = remember(ver) { Settings.keepLikes }
 
     fun stored(p: Page): Set<String> = when (p) {
         Page.Services -> enabled; Page.Langs -> langs; Page.Genres -> hiddenGenres; Page.Origins -> hiddenCountries
@@ -153,6 +154,15 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                 Page.Origins.name, "Hidden countries", summary(hiddenCountries.map { countryName(it) }.sorted(), "None"), chevron = true,
                 info = PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (hiddenCountries.isEmpty()) "None" else count(hiddenCountries.size, "country", "countries")),
             ) { open(Page.Origins, Page.Origins.name) })
+            add(PaneRowSpec(
+                "keepLikes", "Keep likes on the TV", if (keepLikes) "On" else "Off",
+                info = PaneInfo(
+                    "Keep likes on the TV",
+                    "When on, titles you like are not sent to JustWatch, and suggestions rely on genre. The privacy gain is small: even when off, " +
+                        "Cue never logs in, so JustWatch gets your internet address but no name or account. Titles you open are still looked up.",
+                    if (keepLikes) "On" else "Off",
+                ),
+            ) { Settings.setKeepLikes(!keepLikes) })
         }
         Page.Country -> Region.countries.map { it to countryName(it) }.sortedBy { it.second }
             .map { (code, name) -> PaneRowSpec(code, name, checked = code == country) { Settings.setCountry(code); leave() } }

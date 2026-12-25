@@ -295,7 +295,7 @@ class Taste(private val ctx: Context) {
         return when (mode) {
             Mode.SAME -> fresh.map { it to score(it) }.sortedByDescending { it.second }
             Mode.NEAR -> {
-                val near = fresh.filter { similar.containsKey(it.id) }
+                val near = fresh.filter { !Settings.keepLikes && similar.containsKey(it.id) }
                     .map { it to (similar[it.id]!! * 1.2 + quality(it) * 0.5) }.sortedByDescending { it.second }.toList()
                 // if there is little similarity data, fill with near-"same" picks but skip the top slots
                 (near + fresh.map { it to score(it) }.sortedByDescending { it.second }.drop(40).take(limit)).asSequence()
@@ -325,7 +325,7 @@ class Taste(private val ctx: Context) {
     }
 
     fun becauseRows(c: Catalog, kind: Kind): List<Row> {
-        if (similarBy.isEmpty()) return emptyList()
+        if (similarBy.isEmpty() || Settings.keepLikes) return emptyList()
         val liked = prefs.all.filter { (k, v) -> v is Int && v > 0 && !k.startsWith("_") }.keys
         val seeds = similarBy.sortedByDescending { (id, w, _) -> w + if (id in liked) 10.0 else 0.0 }.take(12)
         val day = java.time.LocalDate.now().toEpochDay().toInt()
