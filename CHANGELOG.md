@@ -5,7 +5,7 @@
 - Settings: a minimum IMDb rating and a minimum Rotten Tomatoes score for For You, Series, Films, Tonight and "More like this", used alone or together. Off by default; Explore and Search still show everything
 - Paramount+: the app used in Canada and other countries outside the US (`com.cbs.ca`) is recognised too, and Canadian titles open in it instead of showing "no app can perform this action"
 - When a title's link is not accepted by its installed app, Cue opens the app itself instead of handing the link to a browser
-- "Show watched" switch at the top of For You, Series, Films and Explore: brings watched titles back into the lists. Off by default and remembered. Watched titles have a tick on their poster
+- "Watched" checkbox at the end of the open taste switch on For You, Series and Films, at the top of Explore and in Tonight: brings watched titles back. Off by default and remembered. Watched titles have a tick on their poster
 - "Keep likes on the TV" stops sending liked titles to JustWatch; suggestions then rely on genre. Off by default
 - Settings: "Optional features" page with an on/off switch, a description and a privacy rating per feature
 - "Look up similar titles" can be turned off: opening a title then contacts neither IMDb nor JustWatch
