@@ -51,7 +51,7 @@ Cue builds one browsable catalog of what is available on the streaming services 
 - IMDb and Rotten Tomatoes scores on posters and detail pages, with a Rotten Tomatoes-first default ranking
 - A taste profile with three distances (Spot on, Nearby, Far out), built from your in-app ratings and an optional imported history
 - "More like this" on every title (IMDb and JustWatch similarity), "Best in <genre>" rows ordered by your taste, and genre collections
-- Hold OK on any poster for quick marks (watched, watching, my list, loved it, not for me)
+- Hold OK on any poster for quick marks (watched, watching, remove from Continue watching, my list, loved it, not for me)
 - "Tonight": pick a mood and a length, get three fitting movies (or six or nine, see Settings)
 - Explore with filters (platform, genre, country, year, runtime, minimum IMDb and Rotten Tomatoes score) and search by title, cast or director
 - Continue watching, My list, "Not for me" and watched marks

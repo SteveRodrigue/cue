@@ -182,13 +182,13 @@ class Taste(private val ctx: Context) {
         hist.edit().putInt("ep:$id", n).putLong("o:$id", System.currentTimeMillis()).putBoolean("a:$id", true).apply()
     }
 
-    /** Most recent title that was opened but not yet asked about (opened at least 2 minutes ago). */
+    /** Most recent title that was opened but not yet asked about (opened at least 2 minutes ago, not removed from Continue watching). */
     fun pendingQuestion(c: Catalog): Title? {
         val now = System.currentTimeMillis()
         val id = hist.all.entries.asSequence()
             .filter { it.key.startsWith("o:") && it.value is Long }
             .map { it.key.removePrefix("o:") to it.value as Long }
-            .filter { (id, at) -> now - at > 2 * 60_000 && !hist.contains("a:$id") && !hist.getBoolean("d:$id", false) }
+            .filter { (id, at) -> now - at > 2 * 60_000 && !hist.contains("a:$id") && !hist.getBoolean("d:$id", false) && !hist.getBoolean("x:$id", false) }
             .maxByOrNull { it.second }?.first ?: return null
         return c.byId[id]
     }
@@ -224,7 +224,7 @@ class Taste(private val ctx: Context) {
             .filter { it.id !in finishedSeed || hasNewSeason(it) }
     }
 
-    /** Remove from "Watching" (abandoned): not counted as watched, no rating. */
+    /** Remove from "Continue watching": not counted as watched, no rating. Opening the title again puts it back. */
     fun dropFromWatching(t: Title) { hist.edit().putBoolean("x:" + t.id, true).apply() }
 
     fun isWatched(t: Title): Boolean = (watchedIds.contains(t.id) || t.id in finishedSeed || isFinished(t)) && !hasNewSeason(t)
