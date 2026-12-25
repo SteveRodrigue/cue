@@ -280,7 +280,7 @@ fun PosterCard(
                     }
                 }
                 Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (watched) CardBadge { Image(Icons.Outlined.Check, "Watched", Modifier.size(14.dp), colorFilter = ColorFilter.tint(K.Text)) }
+                    if (watched) WatchedBadge()
                     if (myRating != null) CardBadge { Image(if (myRating < 0) ThumbDown else ThumbUp, null, Modifier.size(12.dp)) }
                 }
             }
@@ -297,6 +297,9 @@ fun PosterCard(
 private fun CardBadge(content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center, content = content)
 }
+
+@Composable
+private fun WatchedBadge() = CardBadge { Image(Icons.Outlined.Check, "Watched", Modifier.size(14.dp), colorFilter = ColorFilter.tint(K.Text)) }
 
 /**
  * The focused title's backdrop fills the screen; the text side and bottom fade into the background.
@@ -354,7 +357,7 @@ private fun formatRuntime(m: Int) = if (m >= 60) "${m / 60}h ${m % 60}m" else "$
 
 /** Info block shown over the backdrop for the focused title. */
 @Composable
-private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, width: androidx.compose.ui.unit.Dp? = null) {
+private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, width: androidx.compose.ui.unit.Dp? = null, titleWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified) {
     if (t == null) return
     Column(Modifier.width(width ?: if (compact) 620.dp else 560.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { t.platforms.forEach { PlatformTag(it) } }
@@ -362,7 +365,7 @@ private fun HeroInfo(t: Title?, watched: Boolean, compact: Boolean = false, widt
         Text(
             t.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = K.t(if (compact) 24.sp else 30.sp, FontWeight.Bold, lh = if (compact) 28.sp else 34.sp, ls = (-0.6).sp),
-            
+            modifier = Modifier.widthIn(max = titleWidth),
         )
         Spacer(Modifier.height(6.dp))
         Text(metaLine(t), maxLines = 1, style = K.t(14.sp, FontWeight.Medium, K.Text2))
@@ -416,8 +419,8 @@ private fun HomeScreen(vm: AppVm, c: Catalog, syncing: Pair<Int, String>?, error
     Box(Modifier.fillMaxSize().focusProperties { onEnter = { runCatching { restore.requestFocus() } } }.focusGroup()) {
         if (tab != Tab.SEARCH && tab != Tab.SETTINGS) Backdrop(hero, heightFraction = if (tab.isBrowse) 0.72f else 0.5f, dim = if (tab == Tab.EXPLORE) 0.35f else 0f)
         var mode by remember { mutableStateOf(vm.taste.mode) }
-        var showWatched by remember { mutableStateOf(vm.taste.showWatched) }
-        val setShowWatched = { on: Boolean -> showWatched = on; vm.taste.showWatched = on }
+        val showWatched by vm.showWatched.collectAsState()
+        val setShowWatched = { on: Boolean -> vm.setShowWatched(on) }
         Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 22.dp).clipToBounds()) {
             when (tab) {
                 Tab.FOR_YOU, Tab.SERIES, Tab.FILMS -> androidx.compose.runtime.key(tab) {
@@ -521,13 +524,19 @@ private fun RailItem(icon: ImageVector, label: String, selected: Boolean, open: 
     }
 }
 
-/** How far from your taste the recommendations go. Collapsed it shows the current mode; OK opens the three choices. */
+/**
+ * How far from your taste the recommendations go. Collapsed it shows the current mode; OK opens the three choices,
+ * with a checkbox at the end that also lists watched titles.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier = Modifier) {
+private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, showWatched: Boolean, setShowWatched: (Boolean) -> Unit, onExpanded: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) { onExpanded(expanded) }
     val reqs = remember { Mode.entries.associateWith { FocusRequester() } }
-    BackHandler(enabled = expanded) { expanded = false }
+    var onWatched by remember { mutableStateOf(false) }
+    // The current mode is the only choice that stays: focus moves there first, so it does not get lost
+    BackHandler(enabled = expanded) { runCatching { reqs.getValue(mode).requestFocus() }; expanded = false }
     Column(modifier, horizontalAlignment = Alignment.End) {
         Row(
             Modifier.onFocusChanged { if (!it.hasFocus) expanded = false }
@@ -547,9 +556,13 @@ private fun TasteSwitch(mode: Mode, setMode: (Mode) -> Unit, modifier: Modifier 
                     }
                 }
             }
+            if (expanded) {
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.2f)))
+                WatchedPill(showWatched, setShowWatched, Modifier.onFocusChanged { onWatched = it.isFocused })
+            }
         }
         Spacer(Modifier.height(8.dp))
-        Text((if (expanded) "How far from your taste?" else mode.hint), maxLines = 1,
+        Text(when { expanded && onWatched -> "Also list what you have watched"; expanded -> "How far from your taste?"; else -> mode.hint }, maxLines = 1,
             style = K.t(13.sp, FontWeight.Medium, K.Text).copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.9f), blurRadius = 10f)),
             modifier = Modifier.padding(end = 14.dp))
     }
@@ -561,17 +574,11 @@ private class Spot(val id: String, val index: Int, val row: String = "", val row
     fun indexIn(items: List<Title>) = items.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: minOf(index, items.lastIndex)
 }
 
-/** Whether the lists also show watched titles; the choice is shared by For You, Series, Films and Explore. */
+/** Whether the lists also show watched titles; the choice is shared by For You, Series, Films, Explore and Tonight. */
 @Composable
-private fun WatchedSwitch(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
-    ) {
-        // No growth on focus: the frame would cut it off
-        Pill("Show watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 13, focusedScale = 1f) { set(!on) }
-    }
-}
+private fun WatchedPill(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier = Modifier, size: Int = 14) =
+    // No growth on focus: the frame around it would cut it off
+    Pill("Watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = size, focusedScale = 1f, modifier = modifier) { set(!on) }
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -611,6 +618,8 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
     var handledVer by remember { mutableStateOf(ver) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val rowsGroup = remember { FocusRequester() }
+    // The open taste switch reaches over the end of a long title, so the title gets shorter meanwhile
+    var choosing by remember { mutableStateOf(false) }
     /** Rows may have come or gone above it: a row outside the screen would take the focus without scrolling into view. */
     suspend fun showSpot() {
         val row = spot?.rowIn(rows?.takeIf { it.isNotEmpty() } ?: return) ?: return
@@ -637,19 +646,14 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(200.dp).padding(start = 24.dp, top = 4.dp)) {
-            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = 500.dp)
-            Column(Modifier.align(Alignment.TopEnd).padding(end = 40.dp), horizontalAlignment = Alignment.End) {
-                TasteSwitch(mode, setMode)
-                Spacer(Modifier.height(10.dp))
-                // It sits level with the left menu: Right from there still goes to the posters
-                WatchedSwitch(
-                    showWatched, setShowWatched,
-                    Modifier.focusProperties {
-                        // Fails while there are no rows on screen; the switch then takes the focus itself
-                        onEnter = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Right) runCatching { rowsGroup.requestFocus() } }
-                    }.focusGroup(),
-                )
-            }
+            HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, width = 500.dp, titleWidth = if (choosing) 415.dp else 500.dp)
+            TasteSwitch(
+                mode, setMode, showWatched, setShowWatched, { choosing = it },
+                // Right from the left menu goes to the posters. This fails while there are none; the switch then takes the focus itself
+                Modifier.align(Alignment.TopEnd).padding(end = 40.dp).focusProperties {
+                    onEnter = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Right) runCatching { rowsGroup.requestFocus() } }
+                }.focusGroup(),
+            )
         }
         val list = rows
         // Changes together with the rows: each row then starts at its first poster, instead of leaving new ones off screen
@@ -701,7 +705,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
                                 ) { open(t) }
                             } else itemsIndexed(row.items, key = { _, t -> t.id }) { ii, t ->
                                 PosterCard(
-                                    t, vm.taste.rating(t), vm.taste.isWatched(t),
+                                    t, remember(ver) { vm.taste.rating(t) }, remember(ver) { vm.taste.isWatched(t) },
                                     modifier = (if (ri == 0 && ii == 0) Modifier.focusRequester(firstCard) else Modifier)
                                         .then(if (ii == spotIndex) Modifier.focusRequester(restore) else Modifier),
                                     onFocus = track(ii),
@@ -819,8 +823,11 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, showWatched: Boolean, s
         }
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().height(150.dp).padding(start = 8.dp)) {
-                HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true)
-                WatchedSwitch(showWatched, setShowWatched, Modifier.align(Alignment.BottomEnd).padding(end = 44.dp))
+                HeroInfo(hero, hero?.let { vm.taste.isWatched(it) && !vm.taste.isWatching(c, it) } ?: false, compact = true, width = 460.dp)
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(end = 44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
+                ) { WatchedPill(showWatched, setShowWatched) }
             }
             Text(
                 results?.let { NumberFormat.getIntegerInstance(Locale.US).format(it.size) + " titles" } ?: "…",
@@ -848,7 +855,7 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, showWatched: Boolean, s
                 val spotIndex = spot?.indexIn(list)
                 itemsIndexed(list, key = { _, t -> t.id }) { i, t ->
                     PosterCard(
-                        t, vm.taste.rating(t), vm.taste.isWatched(t),
+                        t, remember(ver) { vm.taste.rating(t) }, remember(ver) { vm.taste.isWatched(t) },
                         modifier = if (i == spotIndex) Modifier.focusRequester(restore) else Modifier,
                         onFocus = { last[0] = Spot(it.id, i); onFocus(it) },
                     ) { open(t) }
@@ -1133,7 +1140,7 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, active: Boolean, back:
                 Text("More like this", style = K.t(16.sp, FontWeight.SemiBold))
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(end = 40.dp)) {
-                    items(similar, key = { it.id }) { s -> PosterCard(s, vm.taste.rating(s), vm.taste.isWatched(s)) { open(s) } }
+                    items(similar, key = { it.id }) { s -> PosterCard(s, remember(ver) { vm.taste.rating(s) }, remember(ver) { vm.taste.isWatched(s) }) { open(s) } }
                 }
             }
         }
@@ -1383,9 +1390,10 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     var len by rememberSaveable { mutableStateOf(0) } // 0 any, 1 ≤105, 2 ≤135
     var page by rememberSaveable { mutableStateOf(0) }
     val ver by vm.ratingsVersion.collectAsState()
-    val pool by produceState<List<Title>?>(null, mood, len, ver) {
+    val showWatched by vm.showWatched.collectAsState()
+    val pool by produceState<List<Title>?>(null, mood, len, ver, showWatched) {
         value = withContext(Dispatchers.Default) {
-            vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null })
+            vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null }, showWatched)
         }
     }
     val count = Settings.tonightPicks
@@ -1419,6 +1427,8 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
                 listOf("Any length", "Under 1h 45m", "Under 2h 15m").forEachIndexed { i, l -> Pill(l, selected = len == i, size = 13) { len = i; page = 0 } }
                 Spacer(Modifier.width(18.dp))
                 if ((pool?.size ?: 0) > count) Pill("Shuffle", size = 13) { page++ }
+                Spacer(Modifier.weight(1f))
+                WatchedPill(showWatched, { vm.setShowWatched(it); page = 0 }, size = 13)
             }
             Spacer(Modifier.height(16.dp))
             when {
@@ -1428,7 +1438,7 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
                     val spot = pick?.coerceAtMost(picks.lastIndex)
                     fun Modifier.card(i: Int) = leftEdge(i % TONIGHT_COLUMNS == 0).onFocusChanged { if (it.hasFocus) pick = i }.then(if (i == spot) Modifier.focusRequester(restore) else Modifier)
                     if (count == TONIGHT_COLUMNS) Row(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                        picks.forEachIndexed { i, t -> androidx.compose.runtime.key(t.id) { TonightCard(t, Modifier.weight(1f).card(i)) { open(t) } } }
+                        picks.forEachIndexed { i, t -> androidx.compose.runtime.key(t.id) { TonightCard(t, remember(ver) { vm.taste.isWatched(t) }, Modifier.weight(1f).card(i)) { open(t) } } }
                     }
                     // Rows share the height that is left, so every film is visible without scrolling
                     else Column(Modifier.weight(1f).padding(bottom = 24.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1439,7 +1449,7 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
                                     val i = r * TONIGHT_COLUMNS + col
                                     val t = picks.getOrNull(i)
                                     if (t == null) Spacer(Modifier.weight(1f))
-                                    else androidx.compose.runtime.key(t.id) { TonightSmallCard(t, Modifier.weight(1f).fillMaxHeight().card(i), withDescription = rows == 2) { open(t) } }
+                                    else androidx.compose.runtime.key(t.id) { TonightSmallCard(t, remember(ver) { vm.taste.isWatched(t) }, Modifier.weight(1f).fillMaxHeight().card(i), withDescription = rows == 2) { open(t) } }
                                 }
                             }
                         }
@@ -1455,14 +1465,17 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
 private fun Modifier.leftEdge(first: Boolean): Modifier = if (first) this.focusProperties { left = FocusRequester.Cancel } else this
 
 @Composable
-private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
+private fun TonightCard(t: Title, watched: Boolean, modifier: Modifier, onClick: () -> Unit) {
     TonightSurface(t, modifier, onClick) {
         Column {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(640, 360).build(),
-                contentDescription = t.title, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(2.1f),
-            )
+            Box {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(t.backdrop ?: t.poster).size(640, 360).build(),
+                    contentDescription = t.title, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(2.1f),
+                )
+                if (watched) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { WatchedBadge() }
+            }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { t.platforms.take(2).forEach { PlatformTag(it) } }
                 Spacer(Modifier.height(4.dp))
@@ -1480,14 +1493,17 @@ private fun TonightCard(t: Title, modifier: Modifier, onClick: () -> Unit) {
 
 /** Tonight's card when more than one row is shown: the poster beside the text. */
 @Composable
-private fun TonightSmallCard(t: Title, modifier: Modifier, withDescription: Boolean, onClick: () -> Unit) {
+private fun TonightSmallCard(t: Title, watched: Boolean, modifier: Modifier, withDescription: Boolean, onClick: () -> Unit) {
     TonightSurface(t, modifier, onClick) {
         Row {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(t.poster ?: t.backdrop).size(240, 360).build(),
-                contentDescription = t.title, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f),
-            )
+            Box {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(t.poster ?: t.backdrop).size(240, 360).build(),
+                    contentDescription = t.title, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f),
+                )
+                if (watched) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { WatchedBadge() }
+            }
             Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
                 t.platforms.firstOrNull()?.let { PlatformTag(it) }
                 Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = K.t(15.sp, FontWeight.Bold))
