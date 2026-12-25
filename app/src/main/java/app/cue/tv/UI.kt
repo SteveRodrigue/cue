@@ -568,7 +568,8 @@ private fun WatchedSwitch(on: Boolean, set: (Boolean) -> Unit, modifier: Modifie
         modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
             .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).padding(4.dp),
     ) {
-        Pill("Show watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 13) { set(!on) }
+        // No growth on focus: the frame would cut it off
+        Pill("Show watched", icon = if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, size = 13, focusedScale = 1f) { set(!on) }
     }
 }
 
