@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Settings: a minimum IMDb rating and a minimum Rotten Tomatoes score for For You, Series, Films and Tonight, used alone or together. Off by default; Explore and Search still show everything
+- Settings: a minimum IMDb rating and a minimum Rotten Tomatoes score for For You, Series, Films, Tonight and "More like this", used alone or together. Off by default; Explore and Search still show everything
 
 ## 1.0.0
 
