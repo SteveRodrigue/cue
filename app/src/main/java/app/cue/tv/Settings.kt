@@ -17,6 +17,7 @@ data class FilterSnapshot(
     val hiddenCountries: Set<String>,
     val langMode: LangMode,
     val langs: Set<String>,
+    val youtube: Boolean,
 )
 
 /**
@@ -53,6 +54,8 @@ object Settings {
     @Volatile private var hiddenCountriesValue: Set<String> = emptySet()
     @Volatile private var langModeValue: LangMode = LangMode.OFF
     @Volatile private var langsValue: Set<String> = emptySet()
+    @Volatile private var similarLookupValue = true
+    @Volatile private var youtubeValue = false
     /** Country -> explicitly chosen provider codes. Countries without an entry use the build override or the default list. */
     @Volatile private var setupDoneValue = false
     @Volatile private var providerChoices: Map<String, Set<String>> = emptyMap()
@@ -68,6 +71,8 @@ object Settings {
         p.getStringSet("hiddenCountries", null)?.let { hiddenCountriesValue = it.toSet() }
         p.getString("langMode", null)?.let { m -> runCatching { LangMode.valueOf(m) }.getOrNull()?.let { langModeValue = it } }
         p.getStringSet("langs", null)?.let { langsValue = it.toSet() }
+        similarLookupValue = p.getBoolean("similarLookup", true)
+        youtubeValue = p.getBoolean("youtube", false)
         setupDoneValue = p.getBoolean("setupDone", false)
         providerChoices = p.all.entries
             .filter { it.key.startsWith("providers.") }
@@ -122,6 +127,10 @@ object Settings {
     val hiddenCountries: Set<String> get() = hiddenCountriesValue
     val langMode: LangMode get() = langModeValue
     val langs: Set<String> get() = langsValue
+    /** Whether opening a title may ask IMDb and JustWatch for similar ones. */
+    val similarLookup: Boolean get() = similarLookupValue
+    /** Whether the curated YouTube series are downloaded and shown, and [MediaWatch] may follow their episodes. */
+    val youtube: Boolean get() = youtubeValue
 
     /** Provider codes enabled for [country]: the user's choice, else the `cue.providers` build override (build country only), else the country default. */
     fun enabledCodes(country: String = countryValue): Set<String> {
@@ -140,7 +149,7 @@ object Settings {
         return available + extra
     }
 
-    fun snapshot() = FilterSnapshot(enabledCodes(), hiddenGenresValue, hiddenCountriesValue, langModeValue, langsValue)
+    fun snapshot() = FilterSnapshot(enabledCodes(), hiddenGenresValue, hiddenCountriesValue, langModeValue, langsValue, youtubeValue)
 
     // ---------- Setters: each persists and bumps [version] only when the value really changed ----------
 
@@ -196,5 +205,17 @@ object Settings {
         if (l == langsValue) return
         langsValue = l
         commit { putStringSet("langs", l.toSet()) }
+    }
+
+    fun setSimilarLookup(on: Boolean) {
+        if (on == similarLookupValue) return
+        similarLookupValue = on
+        commit { putBoolean("similarLookup", on) }
+    }
+
+    fun setYoutube(on: Boolean) {
+        if (on == youtubeValue) return
+        youtubeValue = on
+        commit { putBoolean("youtube", on) }
     }
 }

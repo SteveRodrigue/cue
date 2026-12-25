@@ -17,7 +17,8 @@ data class YtShow(val id: String, val playlist: String, val videos: List<String>
 
 /**
  * Hand-picked official YouTube series (optional assets/youtube.json) ->
- * filesDir/youtube_catalog.json. Works independently of JustWatch; with no youtube.json it is a no-op.
+ * filesDir/youtube_catalog.json. Works independently of JustWatch; with no youtube.json, or while
+ * [Settings.youtube] is off, it is a no-op.
  */
 object YtSync {
     private const val TAG = "Cue"
@@ -27,9 +28,11 @@ object YtSync {
         runCatching { JSONArray(ctx.assets.open("youtube.json").bufferedReader().readText()) }.getOrDefault(JSONArray())
 
     fun run(ctx: Context) {
+        if (!Settings.youtube) return
         val list = curated(ctx)
         val titles = JSONArray(); val shows = JSONArray()
         for (i in 0 until list.length()) {
+            if (!Settings.youtube) return // turned off while this runs
             val e = list.getJSONObject(i)
             runCatching {
                 val pl = e.getString("playlist")

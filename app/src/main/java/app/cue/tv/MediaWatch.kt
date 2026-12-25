@@ -15,6 +15,7 @@ import android.util.Log
 /**
  * Reads the title and position of the video playing in YouTube and automatically advances the
  * current episode for YouTube series in the catalog. Data stays on the device and is never sent anywhere.
+ * Only runs while [Settings.youtube] is on; otherwise it unbinds itself and reads nothing.
  * Permission: the notification-listener access is granted once via adb (cmd notification allow_listener).
  */
 class MediaWatch : NotificationListenerService() {
@@ -28,7 +29,9 @@ class MediaWatch : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        loadShows()
+        // The system binds the service again after a restart, whatever the setting
+        if (!Settings.youtube) { requestUnbind(); return }
+        running = this
         val m = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         msm = m
         val me = ComponentName(this, MediaWatch::class.java)
@@ -40,6 +43,7 @@ class MediaWatch : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        if (running === this) running = null
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controllers.values.forEach { it.unregisterCallback(cb) }
         controllers.clear()
@@ -57,6 +61,8 @@ class MediaWatch : NotificationListenerService() {
         val yt = list.filter { it.packageName == YT }
         val keep = yt.map { MediaSession_Token(it.sessionToken) }.toSet()
         controllers.keys.filter { it !in keep }.forEach { controllers.remove(it)?.unregisterCallback(cb) }
+        // The series can have been downloaded or refreshed since the service was connected
+        if (keep.any { it !in controllers }) loadShows()
         yt.forEach { c ->
             val k = MediaSession_Token(c.sessionToken)
             if (k !in controllers) { controllers[k] = c; c.registerCallback(cb, main) }
@@ -78,6 +84,7 @@ class MediaWatch : NotificationListenerService() {
     }
 
     private fun check(c: MediaController) {
+        if (!Settings.youtube) return
         val md = c.metadata ?: return
         val title = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md.description?.title?.toString() ?: return
         val m = EP.find(title) ?: return
@@ -110,6 +117,15 @@ class MediaWatch : NotificationListenerService() {
     private data class MediaSession_Token(val t: android.media.session.MediaSession.Token)
 
     companion object {
+        @Volatile private var running: MediaWatch? = null
+
+        /** Binds or unbinds the service to match [Settings.youtube]. Without notification access this does nothing. */
+        fun followSetting(ctx: Context) {
+            runCatching {
+                if (Settings.youtube) requestRebind(ComponentName(ctx, MediaWatch::class.java)) else running?.requestUnbind()
+            }.onFailure { Log.w(TAG, "bind", it) }
+        }
+
         private const val TAG = "MediaWatch"
         private const val YT = "com.google.android.youtube.tv"
         private const val END_MS = 4 * 60_000L

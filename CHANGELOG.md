@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Settings: "Optional features" page with an on/off switch, a description and a privacy rating per feature
+- "Look up similar titles" can be turned off: opening a title then contacts neither IMDb nor JustWatch
+- YouTube series and the episode tracker are now off until "YouTube series" is turned on, also for builds with a `youtube.json`
+
 ## 1.0.0
 
 Initial release.
