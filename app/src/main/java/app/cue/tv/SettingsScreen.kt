@@ -54,6 +54,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
     val meta = remember(ver) { Settings.metaLanguage }
     val similarLookup = remember(ver) { Settings.similarLookup }
     val youtube = remember(ver) { Settings.youtube }
+    val tonightPicks = remember(ver) { Settings.tonightPicks }
     val ctx = LocalContext.current
     val hasYoutubeList = remember { YtSync.curated(ctx).length() > 0 }
 
@@ -105,7 +106,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
         Page.Origins -> PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "country", "countries"))
         Page.Features -> PaneInfo(
             "Optional features",
-            "What Cue may contact or read beyond the catalog, which always comes from JustWatch and, for Apple TV+, from Apple. Each one has a privacy rating.",
+            "Extras you can change or switch off. Each one has a privacy rating for what it contacts or reads beyond the catalog, which always comes from JustWatch and, for Apple TV+, from Apple.",
         )
     }
 
@@ -167,6 +168,14 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                 "Shows hand-picked series, loaded from YouTube and IMDb. Following your episode needs notification access, granted separately; what it reads stays on the TV.",
                 Settings::setYoutube,
             ),
+            // OK steps through the choices in place
+            PaneRowSpec(
+                "tonightPicks", "Films on Tonight", "$tonightPicks",
+                info = PaneInfo(
+                    "Films on Tonight", "How many films Tonight shows at once. With 6 or 9 the cards are smaller, so they all fit on one screen.",
+                    "$tonightPicks", Privacy.NONE,
+                ),
+            ) { Settings.setTonightPicks(Settings.TONIGHT_PICKS.let { it[(it.indexOf(tonightPicks) + 1) % it.size] }) },
         )
         Page.Country -> Region.countries.map { it to countryName(it) }.sortedBy { it.second }
             .map { (code, name) -> PaneRowSpec(code, name, checked = code == country) { Settings.setCountry(code); leave() } }
