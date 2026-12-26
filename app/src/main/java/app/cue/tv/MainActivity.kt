@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private val vm: AppVm by viewModels()
-    override fun onResume() { super.onResume(); vm.ratingsVersion.value++; vm.checkQuestion() }
+    override fun onResume() { super.onResume(); vm.ratingsVersion.value++; vm.checkQuestion(); vm.reloadIfNewer() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,9 +56,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val c = withContext(Dispatchers.IO) {
                 seedYoutube(app)
                 if (Settings.setupDone && !YtSync.file(app).exists()) runCatching { YtSync.run(app) }
-                Catalog.load(app)?.also { taste.prepare(it); it.homeRows }
+                loadCatalog()
             }
             catalog.value = c
+            // Android may have closed the app while a title was playing: onResume then came before the catalog
+            checkQuestion()
             if (!Settings.setupDone) {
                 if (c == null) { needsSetup.value = true; return@launch }
                 // An app that already has a catalog keeps its country and services
@@ -74,6 +76,31 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 applySettings()
                 ensureLanguages()
             }
+        }
+    }
+
+    /** Modification time of the catalog file that was loaded last. */
+    @Volatile private var loadedFile = 0L
+
+    private fun loadCatalog(): Catalog? {
+        loadedFile = Sync.catalogFile(getApplication()).lastModified()
+        return Catalog.load(getApplication())?.also { taste.prepare(it); it.homeRows }
+    }
+
+    /** Shows the catalog the nightly refresh downloaded while the app stayed open in the background. */
+    fun reloadIfNewer() {
+        if (catalog.value == null || syncing.value != null) return
+        viewModelScope.launch {
+            val c = withContext(Dispatchers.IO) {
+                if (Sync.catalogFile(getApplication()).lastModified() == loadedFile) return@withContext null
+                taste.loadSimilar()
+                loadCatalog()
+            }
+            // A refresh that started meanwhile loads its own result
+            if (c == null || syncing.value != null) return@launch
+            catalog.value = c
+            ratingsVersion.value++
+            ensureLanguages()
         }
     }
 
@@ -132,7 +159,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             }
             ok.onFailure { error.value = "Update failed: ${it.message?.take(120)}" }
             catalog.value = withContext(Dispatchers.IO) {
-                Catalog.load(getApplication())?.also { taste.loadSimilar(); taste.prepare(it); it.homeRows }
+                taste.loadSimilar()
+                loadCatalog()
             } ?: catalog.value
             ratingsVersion.value++
             syncing.value = null
