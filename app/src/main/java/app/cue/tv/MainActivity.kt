@@ -3,6 +3,7 @@ package app.cue.tv
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
 import androidx.activity.compose.setContent
@@ -130,7 +131,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 runCatching { YtSync.run(getApplication()) }
                 runCatching { Sync.run(getApplication()) { p, m -> syncing.value = p to m } }
             }
-            ok.onFailure { error.value = "Update failed: ${it.message?.take(120)}" }
+            ok.onFailure {
+                val message = "Update failed: ${it.message?.take(120)}"
+                error.value = message
+                // With a catalog on screen, the error page is not shown
+                if (catalog.value != null) Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+            }
             catalog.value = withContext(Dispatchers.IO) {
                 Catalog.load(getApplication())?.also { taste.loadSimilar(); taste.prepare(it); it.homeRows }
             } ?: catalog.value
@@ -189,7 +195,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!Settings.setupDone) return@withContext Result.success() // nothing is downloaded before the first-run choice
         runCatching { YtSync.run(applicationContext) }
-        runCatching { Sync.run(applicationContext) }.fold({ Result.success() }, { Result.retry() })
+        runCatching { Sync.run(applicationContext) }
+            .fold({ Result.success() }, { if (runAttemptCount < 3) Result.retry() else Result.failure() })
     }
 }
 
