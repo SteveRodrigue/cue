@@ -5,6 +5,7 @@ import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -86,13 +87,35 @@ object Sync {
     /** Changes when country or services change; keys cached similarity lists. */
     fun similarTag(): String = Region.country + ":" + Settings.enabledCodes().sorted().joinToString(",").hashCode()
 
-    /** Fetches the whole catalog and writes it to disk. progress(0..100, message) */
+    private val runLock = Any()
+    private var lastDone = 0L
+    private var lastBuilt: Built? = null
+    private var lastSize = 0
+
+    /**
+     * Fetches the whole catalog and writes it to disk. progress(0..100, message)
+     *
+     * Only one sync runs at a time: a second caller waits, and is done if the first one fetched what it asked for.
+     * Throws if a service could not be fetched completely; see [save] for what is stored then.
+     */
     fun run(ctx: Context, progress: (Int, String) -> Unit = { _, _ -> }): Int {
-        // Settings can change while a sync runs: everything below uses one snapshot
-        val country = Region.country
-        val lang = Settings.metaLanguage
+        val asked = System.nanoTime()
+        synchronized(runLock) {
+            // Settings can change while a sync runs: it uses one snapshot
+            val country = Region.country
+            val lang = Settings.metaLanguage
+            val enabled = enabledProviders()
+            val built = Built(country, lang, enabled.map { it.code }.toSet())
+            if (lastDone > asked && lastBuilt == built) return lastSize
+            val size = fetch(ctx, country, lang, enabled, progress)
+            lastDone = System.nanoTime(); lastBuilt = built; lastSize = size
+            return size
+        }
+    }
+
+    private fun fetch(ctx: Context, country: String, lang: String, enabled: List<Provider>, progress: (Int, String) -> Unit): Int {
         val storefront = Region.appleStorefront
-        val enabled = enabledProviders()
+        val failed = LinkedHashSet<Provider>()
         val wantLanguages = Settings.langMode != LangMode.OFF && Settings.langs.isNotEmpty()
         // Only the configured country is kept: lookups cached for another country are dropped
         pkgCache.keys.retainAll(setOf(country))
@@ -141,22 +164,24 @@ object Sync {
             val tick = { pages++; progress(pi * span + minOf(span - 1, pages / 4), "${pl.label} · ${byId.size} titles") }
             fun base() = JSONObject().put("packages", JSONArray(codes)).put("monetizationTypes", JSONArray(listOf("FLATRATE")))
             // JustWatch stops a list at ~2000 entries without always reporting a next page, so a full list means "cut off".
-            val first = runCatching { fetchAll(base(), 20, { pop++ }, tick) }.onFailure { Log.w(TAG, "list ${pl.code}", it) }.getOrDefault(0)
+            val first = runCatching { fetchAll(base(), 20, { pop++ }, tick) }.onFailure { Log.w(TAG, "list ${pl.code}", it); failed += pl }.getOrDefault(0)
             if (first >= 1900) for (type in listOf("MOVIE", "SHOW")) for ((a, b) in years) {
                 val f = base().put("objectTypes", JSONArray(listOf(type))).put("releaseYear", JSONObject().put("min", a).put("max", b))
                 runCatching {
                     fetchAll(f, 20, { t -> 10_000 + (1_000_000 - minOf(t.imdbVotes ?: 0, 999_999)) / 100 }, tick)
-                }.onFailure { Log.w(TAG, "bucket ${pl.code} $type $a-$b", it) }
+                }.onFailure { Log.w(TAG, "bucket ${pl.code} $type $a-$b", it); failed += pl }
             }
         }
 
         if (appleViaApi) {
             progress(85, "Apple TV+")
             runCatching { addApple(byId, pop, country, lang, storefront!!, allowed) { p -> progress(85 + p * 14 / 100, "Apple TV+ · matching ratings") } }
-                .onFailure { Log.w(TAG, "apple", it) }
+                .onFailure { Log.w(TAG, "apple", it); failed += Providers.APPLE }
         } else if (Providers.APPLE in enabled) {
             Log.i(TAG, "No Apple TV+ storefront known for $country; using JustWatch for Apple TV+")
         }
+
+        if (failed.isNotEmpty() && byId.isEmpty()) throw IOException("couldn't reach ${failed.joinToString { it.label }}")
 
         // Original languages are looked up on demand: only while an original-language filter is active.
         // Titles are matched to the cached languages when the catalog is loaded (see Languages.apply).
@@ -169,16 +194,36 @@ object Sync {
         progress(99, "Building recommendations")
         runCatching { buildSimilar(ctx, country, lang, enabled) }.onFailure { Log.w(TAG, "similar", it) }
 
-        val arr = JSONArray()
-        byId.values.forEach { arr.put(it.toJson()) }
-        val out = JSONObject().put("v", DATA_VERSION).put("updated", System.currentTimeMillis())
-            .put("country", country).put("lang", lang).put("pv", JSONArray(enabled.map { it.code }))
-            .put("titles", arr)
-        val tmp = File(ctx.filesDir, "catalog.tmp")
-        tmp.writeText(out.toString())
-        tmp.renameTo(catalogFile(ctx))
+        save(ctx, byId, country, lang, enabled, failed)
+        if (failed.isNotEmpty()) throw IOException("couldn't reach ${failed.joinToString { it.label }}")
         progress(100, "Ready · ${byId.size} titles")
         return byId.size
+    }
+
+    /**
+     * Writes the catalog file. Services in [failed] keep the titles they had in the previous catalog of the same country,
+     * and the file keeps its previous date, so the refresh is tried again at the next launch.
+     */
+    private fun save(ctx: Context, byId: LinkedHashMap<String, Title>, country: String, lang: String, enabled: List<Provider>, failed: Set<Provider>) {
+        val old = if (failed.isEmpty()) null else Catalog.load(ctx)?.takeIf { it.built?.country == country }
+        old?.raw?.forEach { t ->
+            val kept = t.offers.filter { it.platform in failed }
+            if (kept.isEmpty()) return@forEach
+            val now = byId[t.id]
+            byId[t.id] = now?.copy(offers = (now.offers + kept).distinctBy { it.platform }) ?: t.copy(offers = kept)
+        }
+        // A service that has never been fetched is left out, so the catalog still counts as incomplete
+        val done = enabled.filter { it !in failed || it.code in old?.built?.providers.orEmpty() }
+        val head = JSONObject().put("v", DATA_VERSION).put("updated", if (failed.isEmpty()) System.currentTimeMillis() else old?.updated ?: 0L)
+            .put("country", country).put("lang", lang).put("pv", JSONArray(done.map { it.code }))
+        val tmp = File(ctx.filesDir, "catalog.tmp")
+        // One title at a time: a large catalog as a single text takes tens of megabytes
+        tmp.bufferedWriter().use { w ->
+            w.write(head.toString().dropLast(1) + ",\"titles\":[")
+            byId.values.forEachIndexed { i, t -> if (i > 0) w.write(","); w.write(t.toJson().toString()) }
+            w.write("]}")
+        }
+        if (!tmp.renameTo(catalogFile(ctx))) throw IOException("couldn't save the catalog")
     }
 
     private fun parseNode(node: JSONObject, pop: Int, allowed: Set<Provider>, skipApple: Boolean, keepAllOffers: Boolean = false): Title? {

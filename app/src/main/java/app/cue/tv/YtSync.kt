@@ -27,6 +27,7 @@ object YtSync {
     fun curated(ctx: Context): JSONArray =
         runCatching { JSONArray(ctx.assets.open("youtube.json").bufferedReader().readText()) }.getOrDefault(JSONArray())
 
+    @Synchronized
     fun run(ctx: Context) {
         if (!Settings.youtube) return
         val list = curated(ctx)
