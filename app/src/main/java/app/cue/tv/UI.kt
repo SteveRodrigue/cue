@@ -950,7 +950,7 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, back: () -> Unit, open
                     }
                 }
             }
-            val watchedNow = remember(ver, t.id) { vm.taste.isFinished(t) }
+            val watchedNow = remember(ver, t.id) { vm.taste.isDone(t) }
             val watchingNow = remember(ver, t.id) { vm.taste.isWatching(c, t) }
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1203,7 +1203,7 @@ private fun QuickMenu(vm: AppVm, t: Title) {
     val ver by vm.ratingsVersion.collectAsState()
     val c = vm.catalog.collectAsState().value ?: return
     val my = remember(ver, t.id) { vm.taste.rating(t) }
-    val watched = remember(ver, t.id) { vm.taste.isFinished(t) }
+    val watched = remember(ver, t.id) { vm.taste.isDone(t) }
     val watching = remember(ver, t.id) { vm.taste.isWatching(c, t) }
     val first = remember { FocusRequester() }
     val close = { vm.quick.value = null }

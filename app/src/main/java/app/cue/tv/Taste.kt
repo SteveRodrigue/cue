@@ -147,6 +147,8 @@ class Taste(private val ctx: Context) {
     fun markStillWatching(t: Title) { hist.edit().putBoolean("a:" + t.id, true).apply() }
     fun markNotWatched(t: Title) { hist.edit().remove("o:" + t.id).remove("a:" + t.id).apply() }
     fun isFinished(t: Title) = hist.getBoolean("d:" + t.id, false)
+    /** Finished, and no new season has arrived since: the state of the "Watched" buttons. */
+    fun isDone(t: Title) = isFinished(t) && !hasNewSeason(t)
 
     /** Titles marked manually as watched or liked. */
     fun setWatched(t: Title, on: Boolean) {
@@ -183,7 +185,7 @@ class Taste(private val ctx: Context) {
         val id = hist.all.entries.asSequence()
             .filter { it.key.startsWith("o:") && it.value is Long }
             .map { it.key.removePrefix("o:") to it.value as Long }
-            .filter { (id, at) -> now - at > 2 * 60_000 && !hist.contains("a:$id") && !hist.getBoolean("d:$id", false) }
+            .filter { (id, at) -> now - at > 2 * 60_000 && !hist.contains("a:$id") && !(hist.getBoolean("d:$id", false) && c.byId[id]?.let(::isDone) != false) }
             .maxByOrNull { it.second }?.first ?: return null
         return c.byId[id]
     }
@@ -214,9 +216,9 @@ class Taste(private val ctx: Context) {
         val at = HashMap<String, Long>()
         seedWatching.forEach { (id, v) -> at[id] = v.second }
         hist.all.forEach { (k, v) -> if (k.startsWith("o:") && v is Long) at[k.removePrefix("o:")] = maxOf(at[k.removePrefix("o:")] ?: 0L, v) }
-        return at.entries.filter { !hist.getBoolean("d:" + it.key, false) && !hist.getBoolean("x:" + it.key, false) }
+        return at.entries.filter { !hist.getBoolean("x:" + it.key, false) }
             .sortedByDescending { it.value }.mapNotNull { c.byId[it.key] }
-            .filter { it.id !in finishedSeed || hasNewSeason(it) }
+            .filter { !isDone(it) && (it.id !in finishedSeed || hasNewSeason(it)) }
     }
 
     /** Remove from "Watching" (abandoned): not counted as watched, no rating. */
