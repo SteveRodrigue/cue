@@ -94,6 +94,8 @@ object Languages {
      * [titles] with the cached original language set. For co-productions the language is also matched to one of the
      * producing countries to pick the main country. Titles without a cached language are returned unchanged
      * (their language then falls back to the main-country heuristic, see [Title.language]).
+     * Every language spoken in a producing country is kept in [Title.langs]: "it en" is both for an Italian-American film,
+     * while "hi en" is only Hindi for an Indian one.
      */
     fun apply(ctx: Context, titles: List<Title>): List<Title> {
         if (!cacheFile(ctx).exists()) return titles
@@ -105,8 +107,9 @@ object Languages {
             // film, English for an American one
             val ordered = ls.sortedBy { if (it == "en") 1 else 0 }
             fun country(l: String) = LANG_COUNTRIES[l]?.firstOrNull { it in t.countries }
-            val main = ordered.firstOrNull { country(it) != null } ?: ordered.first()
-            t.copy(lang = main, origin = (if (t.countries.size > 1) country(main) else null) ?: t.origin)
+            val spoken = ordered.filter { country(it) != null }.ifEmpty { ordered.take(1) }
+            val main = spoken.first()
+            t.copy(lang = main, langs = spoken, origin = (if (t.countries.size > 1) country(main) else null) ?: t.origin)
         }
     }
 }
