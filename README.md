@@ -160,7 +160,7 @@ Open **Settings** from the left menu (gear icon, above Refresh). Values are stor
 | Metadata language | Language of titles and descriptions (`en`, `tr`, `de`, `fr`, `es`, `it`, `nl`). Changing it refreshes the catalog. Genres stay in English. |
 | Original language | Show all, show only selected languages, or hide selected languages. JustWatch has no original-language field, so Cue looks it up on Wikidata (matched by IMDb id) **only when you turn this filter on** (and on later refreshes only while it is on), for titles whose language is not cached yet; Settings shows "Looking up languages…" while it runs. Without a cached language it falls back to the main language of the production country. Titles with an unknown language are never filtered out. A co-production made in several languages, such as an Italian-American film, stays as long as one of them is allowed. |
 | Hidden genres | Genres removed everywhere (rows, Explore, Search, recommendations, Tonight). Default: Kids & Family, Animation, Music & Musical. |
-| Hidden countries of origin | Production countries removed everywhere. Empty by default. |
+| Hidden countries of origin | Titles produced only in these countries are removed everywhere; co-productions with another country stay. Empty by default. |
 | Optional features | Switches and choices, each with a description and a privacy rating (below). |
 
 | Optional feature | Default | Privacy impact | Effect |
