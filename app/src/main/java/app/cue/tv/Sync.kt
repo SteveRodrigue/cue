@@ -429,11 +429,11 @@ object Sync {
         throw last!!
     }
 
-    /** IMDb's "More like this" list (IMDb ids). No API key; personal use. */
+    /** IMDb's "More like this" list (IMDb ids). No API key; personal use. Throws on an error reply, so that it is not cached. */
     fun imdbSimilar(imdbId: String): List<String> {
         val q = JSONObject().put("query", "{title(id:\"$imdbId\"){moreLikeThisTitles(first:30){edges{node{id}}}}}")
         val j = JSONObject(http("https://caching.graphql.imdb.com/", q.toString(), mapOf("x-imdb-client-name" to "imdb-web-next-localized")))
-        val edges = j.optJSONObject("data")?.optJSONObject("title")?.optJSONObject("moreLikeThisTitles")?.optJSONArray("edges") ?: return emptyList()
+        val edges = j.optJSONObject("data")?.optJSONObject("title")?.optJSONObject("moreLikeThisTitles")?.optJSONArray("edges") ?: error("no list for $imdbId")
         return (0 until edges.length()).mapNotNull { edges.optJSONObject(it)?.optJSONObject("node")?.optString("id")?.ifEmpty { null } }
     }
 
