@@ -93,7 +93,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
         Page.Mode -> PaneInfo("Original language", "Show everything, only some original languages, or leave some out.", mode.label)
         Page.Langs -> PaneInfo(
             if (mode == LangMode.ONLY) "Show only these languages" else "Hide these languages",
-            "Co-productions made in several languages stay as long as one of them is allowed. Titles whose original language is unknown are never hidden.",
+            "Dubs don't count: a title dubbed in your language can still be hidden. Co-productions stay if one of their languages is allowed. Titles with an unknown language are never hidden.",
             if (sel(p).isEmpty()) "None selected" else count(sel(p).size, "language", "languages"),
         )
         Page.Genres -> PaneInfo("Hidden genres", "Titles in these genres are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "genre", "genres"))
@@ -148,8 +148,8 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
                     "Original language",
                     when (m) {
                         LangMode.OFF -> "Nothing is filtered by language."
-                        LangMode.ONLY -> "Only titles made in the languages you pick are shown."
-                        LangMode.HIDE -> "Titles made in the languages you pick are left out."
+                        LangMode.ONLY -> "Only titles made in the languages you pick are shown. Dubs don't count."
+                        LangMode.HIDE -> "Titles made in the languages you pick are left out, even if they are dubbed."
                     },
                     m.label,
                 ),
