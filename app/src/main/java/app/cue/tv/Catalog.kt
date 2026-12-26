@@ -62,7 +62,8 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
         val offers = t.offers.filter { it.platform.code in cfg.providers || it.platform == Providers.YOUTUBE }
         if (offers.isEmpty()) return null
         if (t.genres.any { it in cfg.hiddenGenres }) return null
-        if (cfg.hiddenCountries.isNotEmpty() && (t.mainCountry in cfg.hiddenCountries || t.countries.any { it in cfg.hiddenCountries })) return null
+        // A co-production stays as long as one of its countries is not hidden
+        if (t.countries.isNotEmpty() && t.countries.all { it in cfg.hiddenCountries }) return null
         // Titles whose language is unknown are never dropped by the language filter
         val lang = t.language
         if (lang != null) when (cfg.langMode) {

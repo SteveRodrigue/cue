@@ -97,7 +97,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             if (sel(p).isEmpty()) "None selected" else count(sel(p).size, "language", "languages"),
         )
         Page.Genres -> PaneInfo("Hidden genres", "Titles in these genres are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "genre", "genres"))
-        Page.Origins -> PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "country", "countries"))
+        Page.Origins -> PaneInfo("Hidden countries", "Titles produced only in these countries are left out of the library. Co-productions with another country stay.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "country", "countries"))
     }
 
     fun toggle(p: Page, key: String) { val s = sel(p); draft = if (key in s) s - key else s + key }
@@ -133,7 +133,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
             ) { open(Page.Genres, Page.Genres.name) })
             add(PaneRowSpec(
                 Page.Origins.name, "Hidden countries", summary(hiddenCountries.map { countryName(it) }.sorted(), "None"), chevron = true,
-                info = PaneInfo("Hidden countries", "Titles produced in these countries are left out of the library.", if (hiddenCountries.isEmpty()) "None" else count(hiddenCountries.size, "country", "countries")),
+                info = PaneInfo("Hidden countries", "Titles produced only in these countries are left out of the library. Co-productions with another country stay.", if (hiddenCountries.isEmpty()) "None" else count(hiddenCountries.size, "country", "countries")),
             ) { open(Page.Origins, Page.Origins.name) })
         }
         Page.Country -> Region.countries.map { it to countryName(it) }.sortedBy { it.second }
