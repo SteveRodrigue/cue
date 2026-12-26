@@ -93,7 +93,7 @@ fun SettingsScreen(c: Catalog, syncing: Pair<Int, String>?, error: String?, lang
         Page.Mode -> PaneInfo("Original language", "Show everything, only some original languages, or leave some out.", mode.label)
         Page.Langs -> PaneInfo(
             if (mode == LangMode.ONLY) "Show only these languages" else "Hide these languages",
-            "Titles whose original language is unknown are never hidden.",
+            "Co-productions made in several languages stay as long as one of them is allowed. Titles whose original language is unknown are never hidden.",
             if (sel(p).isEmpty()) "None selected" else count(sel(p).size, "language", "languages"),
         )
         Page.Genres -> PaneInfo("Hidden genres", "Titles in these genres are left out of the library.", if (sel(p).isEmpty()) "None" else count(sel(p).size, "genre", "genres"))
