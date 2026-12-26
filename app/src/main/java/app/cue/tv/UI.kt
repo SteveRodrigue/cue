@@ -38,9 +38,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -118,7 +120,7 @@ import java.util.Locale
 fun App(vm: AppVm = viewModel()) {
     MaterialTheme(colorScheme = darkColorScheme(primary = K.Focus, background = K.Bg, surface = K.Surface)) {
         val quickOpen = vm.quick.collectAsState().let { st -> remember { androidx.compose.runtime.derivedStateOf { st.value != null } } }
-        androidx.compose.runtime.CompositionLocalProvider(LocalQuick provides { t: Title -> vm.quick.value = t }, LocalQuickOpen provides quickOpen) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalQuick provides { t: Title -> vm.quick.value = t }, LocalQuickOpen provides quickOpen, LocalShown provides remember { mutableStateMapOf() }) {
         Surface(Modifier.fillMaxSize(), colors = SurfaceDefaults.colors(containerColor = K.Bg)) {
             val catalog by vm.catalog.collectAsState()
             val syncing by vm.syncing.collectAsState()
@@ -225,13 +227,25 @@ private const val CONTINUE = "Continue watching"
 val LocalQuick = androidx.compose.runtime.staticCompositionLocalOf<(Title) -> Unit> { {} }
 val LocalQuickOpen = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
 
+/** For each list on screen, the version of the marks it was built with. The quick menu waits for them before it gives up the focus. */
+private val LocalShown = androidx.compose.runtime.staticCompositionLocalOf<MutableMap<Any, Int>> { mutableStateMapOf() }
+
+/** For a list that marks can change: call the result with the version of the marks once the list is up to date. */
+@Composable
+private fun rememberShown(): (Int) -> Unit {
+    val shown = LocalShown.current
+    val list = remember { Any() }
+    DisposableEffect(Unit) { onDispose { shown.remove(list) } }
+    return { ver -> shown[list] = ver }
+}
+
 /** Opens the quick menu for a card, and gives focus back to the card ([self]) when the menu closes. */
 @Composable
 private fun rememberQuick(self: FocusRequester): (Title) -> Unit {
     val quick = LocalQuick.current
     val menuOpen by LocalQuickOpen.current
     var pressed by remember { mutableStateOf(false) }
-    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; delay(40); runCatching { self.requestFocus() } } }
+    LaunchedEffect(menuOpen) { if (!menuOpen && pressed) { pressed = false; runCatching { self.requestFocus() }; delay(40); runCatching { self.requestFocus() } } }
     return { t -> pressed = true; quick(t) }
 }
 
@@ -584,7 +598,9 @@ private fun WatchedPill(on: Boolean, set: (Boolean) -> Unit, modifier: Modifier 
 @Composable
 private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mode) -> Unit, showWatched: Boolean, setShowWatched: (Boolean) -> Unit, kind: Kind, active: Boolean, restore: FocusRequester, onFocus: (Title) -> Unit, open: (Title) -> Unit) {
     val ver by vm.ratingsVersion.collectAsState()
+    val markShown = rememberShown()
     val rows by produceState<List<Row>?>(null, c, ver, mode, kind, showWatched) {
+        val at = ver
         value = withContext(Dispatchers.Default) {
             val r = ArrayList<Row>()
             if (kind == Kind.ALL) {
@@ -609,6 +625,7 @@ private fun ForYou(vm: AppVm, c: Catalog, hero: Title?, mode: Mode, setMode: (Mo
             ) + r.filter { it.items.size >= 4 }.distinctBy { it.title } +
                 listOfNotNull(done.takeIf { it.isNotEmpty() }?.let { Row("Marked as watched", it) })
         }
+        markShown(at)
     }
     val firstCard = remember { FocusRequester() }
     var didFocus by remember { mutableStateOf(false) }
@@ -748,8 +765,11 @@ private fun Explore(vm: AppVm, c: Catalog, hero: Title?, showWatched: Boolean, s
     var f by remember { mutableStateOf(Filters()) }
     var dialog by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
     val ver by vm.ratingsVersion.collectAsState()
+    val markShown = rememberShown()
     val results by produceState<List<Title>?>(null, c, f, ver, showWatched) {
+        val at = ver
         value = withContext(Dispatchers.Default) { c.apply(f).filter { !vm.taste.isHidden(it, showWatched) } }
+        markShown(at)
     }
     // Same as in For You: focus returns to the card the details were opened from, or to the one that took its place
     val last = remember { arrayOfNulls<Spot>(1) }
@@ -1344,7 +1364,8 @@ private val OK_KEYS = setOf(
 /** Long-press on a card: watched / watching / liked / not for me. */
 @Composable
 private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.State<Boolean>) {
-    val ver by vm.ratingsVersion.collectAsState()
+    // The choices stay as they were when the menu opened: it closes after the first one
+    val ver = remember(t.id) { vm.ratingsVersion.value }
     val c = vm.catalog.collectAsState().value ?: return
     val my = remember(ver, t.id) { vm.taste.rating(t) }
     val watched = remember(ver, t.id) { vm.taste.isFinished(t) }
@@ -1352,12 +1373,35 @@ private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.Stat
     val first = remember { FocusRequester() }
     val close = { vm.quick.value = null }
     BackHandler { close() }
+    val shown = LocalShown.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    // The menu disappears at once but keeps the focus until the lists behind it are up to date. Closing it earlier would
+    // give the focus back to a card that is about to go, and then to whatever the system finds first, such as the left menu.
+    val choose = { mark: () -> Unit ->
+        if (!closing) {
+            closing = true
+            mark()
+            scope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(1500) {
+                    androidx.compose.runtime.snapshotFlow { shown.values.all { it >= vm.ratingsVersion.value } }.first { it }
+                    repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                }
+                close()
+            }
+        }
+    }
     // Focus stays on the card until OK is released: the release of the long press would otherwise click the first button
     LaunchedEffect(t.id) {
         androidx.compose.runtime.snapshotFlow { okHeld.value }.first { !it }
         delay(80); runCatching { first.requestFocus() }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxSize().alpha(if (closing) 0f else 1f)
+            .onPreviewKeyEvent { closing && it.key != androidx.compose.ui.input.key.Key.Back }
+            .background(Color.Black.copy(alpha = 0.72f)),
+        contentAlignment = Alignment.Center,
+    ) {
         Row(Modifier.clip(RoundedCornerShape(20.dp)).background(K.Surface).padding(28.dp), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current).data(t.poster).size(272, 408).build(),
@@ -1368,13 +1412,13 @@ private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.Stat
             Column(Modifier.width(300.dp)) {
                 Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = K.t(22.sp, FontWeight.Bold))
                 Spacer(Modifier.height(12.dp))
-                AnswerButton(if (watched) "✓  Watched" else "Watched", Modifier.focusRequester(first)) { vm.setWatched(t, !watched); close() }
-                if (t.isShow && !watching) AnswerButton("Watching") { vm.setWatching(t, true); close() }
+                AnswerButton(if (watched) "✓  Watched" else "Watched", Modifier.focusRequester(first)) { choose { vm.setWatched(t, !watched) } }
+                if (t.isShow && !watching) AnswerButton("Watching") { choose { vm.setWatching(t, true) } }
                 val listed = remember(ver, t.id) { vm.taste.isListed(t) }
-                if (!watched) AnswerButton(if (listed) "✓  In my list" else "Add to my list") { vm.setListed(t, !listed); close() }
-                AnswerButton(if (my == 2) "✓  Loved it" else "Loved it") { vm.rate(t, if (my == 2) null else 2); close() }
-                AnswerButton(if (my == -1) "✓  Not for me" else "Not for me") { vm.rate(t, if (my == -1) null else -1); close() }
-                if (watching) AnswerButton("Remove from $CONTINUE") { vm.drop(t); close() }
+                if (!watched) AnswerButton(if (listed) "✓  In my list" else "Add to my list") { choose { vm.setListed(t, !listed) } }
+                AnswerButton(if (my == 2) "✓  Loved it" else "Loved it") { choose { vm.rate(t, if (my == 2) null else 2) } }
+                AnswerButton(if (my == -1) "✓  Not for me" else "Not for me") { choose { vm.rate(t, if (my == -1) null else -1) } }
+                if (watching) AnswerButton("Remove from $CONTINUE") { choose { vm.drop(t) } }
             }
         }
     }
@@ -1391,10 +1435,13 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     var page by rememberSaveable { mutableStateOf(0) }
     val ver by vm.ratingsVersion.collectAsState()
     val showWatched by vm.showWatched.collectAsState()
+    val markShown = rememberShown()
     val pool by produceState<List<Title>?>(null, mood, len, ver, showWatched) {
+        val at = ver
         value = withContext(Dispatchers.Default) {
             vm.taste.tonight(c, mood, when (len) { 1 -> 105; 2 -> 135; else -> null }, showWatched)
         }
+        markShown(at)
     }
     val count = Settings.tonightPicks
     val picks = pool?.let { p -> if (p.isEmpty()) emptyList() else (0 until minOf(count, p.size)).map { p[(page * count + it) % p.size] } } ?: emptyList()
@@ -1404,7 +1451,7 @@ private fun TonightSheet(vm: AppVm, c: Catalog, active: Boolean, open: (Title) -
     val restore = remember { FocusRequester() }
     val refocus = { runCatching { (if (pick == null || picks.isEmpty()) first else restore).requestFocus() } }
     BackHandler(enabled = active) { vm.tonight.value = false }
-    LaunchedEffect(active) { if (active) { delay(80); refocus() } }
+    LaunchedEffect(active) { if (active) { refocus(); delay(80); refocus() } }
     // A mark can take the focused film away
     var handledVer by remember { mutableStateOf(ver) }
     LaunchedEffect(pool) { if (ver != handledVer) { handledVer = ver; if (active && pick != null) { delay(80); refocus() } } }
