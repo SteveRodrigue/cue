@@ -108,6 +108,8 @@ class Taste(private val ctx: Context) {
                 e.putInt("ws:" + t.id, t.seasons); changed = true
             }
         }
+        // Similar lists used to be stored with the marks; see SimilarLists
+        hist.all.keys.filter { it.startsWith("ims:") || it.startsWith("jws:") }.forEach { e.remove(it); changed = true }
         if (changed) e.apply()
         loadWatching(c)
     }
@@ -228,15 +230,15 @@ class Taste(private val ctx: Context) {
     /** Hidden from lists: watched, finished and "Not for me" titles. */
     fun isHidden(t: Title): Boolean = isWatched(t) || rating(t) == -1
 
+    private val lists = SimilarLists(ctx)
+
     /**
      * Similar titles for the detail page: first IMDb's "More like this" list (those in the catalog and not hidden),
-     * topped up by genre matching if it falls short. The IMDb list is cached on the device, so no network on the second open.
+     * topped up by genre matching if it falls short. The lists are cached on the device, so no network on the second open.
      */
     fun moreLike(c: Catalog, t: Title, limit: Int = 24): List<Title> {
         fun cached(key: String, fetch: () -> List<String>): List<String> =
-            hist.getString(key, null)?.split(',')?.filter { it.isNotEmpty() }
-                ?: runCatching(fetch).getOrNull()?.also { hist.edit().putString(key, it.joinToString(",")).apply() }
-                ?: emptyList()
+            lists.get(key) ?: runCatching(fetch).getOrNull()?.also { lists.put(key, it) } ?: emptyList()
         val byImdb = c.titles.filter { it.imdbId != null }.associateBy { it.imdbId }
         val byId = c.titles.associateBy { it.id }
         val imdb = t.imdbId?.let { id -> cached("ims:$id") { Sync.imdbSimilar(id) }.mapNotNull { byImdb[it] } } ?: emptyList()
@@ -386,6 +388,29 @@ class Taste(private val ctx: Context) {
 
     fun ratedRow(catalog: Catalog): List<Title> =
         catalog.titles.filter { prefs.contains(it.id) && prefs.getInt(it.id, 0) > 0 }
+}
+
+/**
+ * "More like this" lists fetched for opened titles. Kept apart from the marks, which are read and rewritten often:
+ * at most [MAX] lists, for [DAYS] days. An entry is "<day fetched> <id>,<id>...".
+ */
+private class SimilarLists(ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("similar_lists", Context.MODE_PRIVATE)
+    private val today get() = System.currentTimeMillis() / 86_400_000L
+    private fun day(entry: Any?) = (entry as? String)?.substringBefore(' ')?.toLongOrNull() ?: 0L
+
+    fun get(key: String): List<String>? =
+        prefs.getString(key, null)?.takeIf { today - day(it) in 0 until DAYS }?.substringAfter(' ')?.split(',')?.filter { it.isNotEmpty() }
+
+    fun put(key: String, ids: List<String>) {
+        val e = prefs.edit()
+        val all = prefs.all
+        // The oldest quarter goes at once, so a full cache is not sorted at every new title
+        if (all.size >= MAX) all.entries.sortedBy { day(it.value) }.take(MAX / 4).forEach { e.remove(it.key) }
+        e.putString(key, "$today ${ids.joinToString(",")}").apply()
+    }
+
+    private companion object { const val MAX = 400; const val DAYS = 30L }
 }
 
 /** "Tonight" moods (movies only). */
