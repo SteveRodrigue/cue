@@ -101,10 +101,12 @@ object Languages {
         if (cache.isEmpty()) return titles
         return titles.map { t ->
             val ls = t.imdbId?.let { cache[it] }?.takeIf { it.isNotEmpty() } ?: return@map t
-            // Non-English languages first: "it en" -> Italian / Italy
+            // The main language is one spoken in a producing country, non-English first: "it en" -> Italian for an Italian
+            // film, English for an American one
             val ordered = ls.sortedBy { if (it == "en") 1 else 0 }
-            val pick = if (t.countries.size > 1) ordered.firstNotNullOfOrNull { l -> LANG_COUNTRIES[l]?.firstOrNull { it in t.countries } } else null
-            t.copy(lang = ordered.firstOrNull(), origin = pick ?: t.origin)
+            fun country(l: String) = LANG_COUNTRIES[l]?.firstOrNull { it in t.countries }
+            val main = ordered.firstOrNull { country(it) != null } ?: ordered.first()
+            t.copy(lang = main, origin = (if (t.countries.size > 1) country(main) else null) ?: t.origin)
         }
     }
 }
