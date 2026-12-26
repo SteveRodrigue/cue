@@ -73,10 +73,11 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
         if (t.genres.any { it in cfg.hiddenGenres }) return null
         if (cfg.hiddenCountries.isNotEmpty() && (t.mainCountry in cfg.hiddenCountries || t.countries.any { it in cfg.hiddenCountries })) return null
         // Titles whose language is unknown are never dropped by the language filter
-        val lang = t.language
-        if (lang != null) when (cfg.langMode) {
-            LangMode.ONLY -> if (lang !in cfg.langs) return null
-            LangMode.HIDE -> if (lang in cfg.langs) return null
+        val langs = t.languages
+        // A title with several languages stays as long as one of them is allowed
+        if (langs.isNotEmpty()) when (cfg.langMode) {
+            LangMode.ONLY -> if (langs.none { it in cfg.langs }) return null
+            LangMode.HIDE -> if (langs.all { it in cfg.langs }) return null
             LangMode.OFF -> {}
         }
         return if (offers.size == t.offers.size) t else t.copy(offers = offers)
@@ -117,7 +118,7 @@ class Catalog(val raw: List<Title>, val updated: Long, val yt: Map<String, YtSho
     private fun <T> ranked(items: Sequence<T>) = items.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     val allGenres: List<String> by lazy { ranked(raw.asSequence().flatMap { it.genres }) }
     val allCountries: List<String> by lazy { ranked(raw.asSequence().flatMap { it.countries }) }
-    val allLanguages: List<String> by lazy { ranked(raw.asSequence().mapNotNull { it.language }) }
+    val allLanguages: List<String> by lazy { ranked(raw.asSequence().flatMap { it.languages }) }
 
     fun apply(f: Filters, from: List<Title> = titles): List<Title> {
         val seq = from.asSequence().filter { t ->

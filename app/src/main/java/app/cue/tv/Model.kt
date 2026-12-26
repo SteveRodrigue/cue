@@ -39,12 +39,17 @@ data class Title(
     val origin: String? = null,
     /** Original language (ISO 639-1) from Wikidata via the IMDb id; null if unknown, see [language] for the fallback */
     val lang: String? = null,
+    /** All original languages spoken in a producing country, [lang] first; set together with [lang] and not stored in the catalog */
+    val langs: List<String> = emptyList(),
 ) {
     /**
      * Original language of the title. JustWatch exposes no original-language field, so this is the Wikidata value
      * when it was resolved during sync, otherwise the main language of [mainCountry]; null when neither is known.
      */
     val language: String? by lazy { lang ?: mainCountry?.let { COUNTRY_LANGUAGE[it] } }
+
+    /** The languages the title counts as in the original-language filter: several for some co-productions, empty when unknown. */
+    val languages: List<String> get() = langs.ifEmpty { listOfNotNull(language) }
 
     /** Total minutes of the whole series (episodes x episode runtime) */
     val totalMinutes: Int? get() = if (isShow && episodes != null && runtime != null) episodes * runtime else null
