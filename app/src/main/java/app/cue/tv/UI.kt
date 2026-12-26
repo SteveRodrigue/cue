@@ -1107,7 +1107,7 @@ private fun DetailScreen(vm: AppVm, c: Catalog, t: Title, active: Boolean, back:
                     }
                 }
             }
-            val watchedNow = remember(ver, t.id) { vm.taste.isFinished(t) }
+            val watchedNow = remember(ver, t.id) { vm.taste.isDone(t) }
             val watchingNow = remember(ver, t.id) { vm.taste.isWatching(c, t) }
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1368,7 +1368,7 @@ private fun QuickMenu(vm: AppVm, t: Title, okHeld: androidx.compose.runtime.Stat
     val ver = remember(t.id) { vm.ratingsVersion.value }
     val c = vm.catalog.collectAsState().value ?: return
     val my = remember(ver, t.id) { vm.taste.rating(t) }
-    val watched = remember(ver, t.id) { vm.taste.isFinished(t) }
+    val watched = remember(ver, t.id) { vm.taste.isDone(t) }
     val watching = remember(ver, t.id) { vm.taste.isWatching(c, t) }
     val first = remember { FocusRequester() }
     val close = { vm.quick.value = null }
